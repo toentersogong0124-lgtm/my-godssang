@@ -1,0 +1,18 @@
+{
+  "name": "나의 GOD生 — 공부시간 타이머 & 플래너",
+  "short_name": "나의 GOD生",
+  "description": "변화 속에서도 계속 걷는다. 함께 — 전문직·편입·기술 엔지니어·대학생 공부시간 누적 타이머 & 플래너",
+  "start_url": "./index.html",
+  "display": "standalone",
+  "background_color": "#f7f7f9",
+  "theme_color": "#111318",
+  "orientation": "portrait-primary",
+  "icons": [
+    {
+      "src": "assets/icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}

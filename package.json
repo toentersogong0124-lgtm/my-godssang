@@ -1,0 +1,11 @@
+{
+  "name": "exam-log",
+  "version": "1.0.0",
+  "private": true,
+  "description": "나의 GOD生 — 전문직·편입·기술 엔지니어·대학생 공부시간 누적 타이머 & 플래너",
+  "scripts": {
+    "start": "node server.js",
+    "dev": "node server.js",
+    "build": "node build.js"
+  }
+}

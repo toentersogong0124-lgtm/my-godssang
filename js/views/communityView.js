@@ -1,0 +1,325 @@
+(function () {
+  'use strict';
+
+  window.ExamLog = window.ExamLog || {};
+
+  const CATEGORY_META = {
+    all: { label: '전체' },
+    free: { label: '자유수다', badgeClass: 'badge-slate' },
+    study_log: { label: '공부인증', badgeClass: 'badge-indigo' },
+    question: { label: '질문·정보', badgeClass: 'badge-amber' }
+  };
+
+  let viewingTrackId = null;
+  let lastProfileTrackId = null;
+  let activeCategory = 'all';
+  let composerCategory = 'free';
+  const commentOpenState = new Map();
+
+  function render(container) {
+    const Store = window.ExamLog.Store;
+    const Tracks = window.ExamLog.Tracks;
+    const DateUtils = window.ExamLog.DateUtils;
+    const TimerEngine = window.ExamLog.TimerEngine;
+    const { escapeHtml } = DateUtils;
+
+    const state = Store.getState();
+    const isPro = Store.isPro();
+    const isLifetime = Store.isLifetime();
+    if (!viewingTrackId || lastProfileTrackId !== state.profile.trackId) {
+      viewingTrackId = state.profile.trackId;
+      lastProfileTrackId = state.profile.trackId;
+    }
+
+    const track = Tracks.getTrack(viewingTrackId);
+    const allTracks = Tracks.getTrackList();
+    const allPosts = Store.CommunityAPI.getPosts(viewingTrackId);
+    const filteredPosts = activeCategory === 'all'
+      ? allPosts
+      : allPosts.filter((p) => p.category === activeCategory);
+
+    const todaySec = TimerEngine.getTotalSecondsOnDate(DateUtils.todayKey(), state.profile.trackId);
+    const todayBadgeText = `오늘 ${DateUtils.formatHMFromSec(todaySec)}`;
+
+    container.innerHTML = `
+      <div class="section-head">
+        <div>
+          <h1 class="section-title">${escapeHtml(track.name)} 커뮤니티</h1>
+          <p class="section-subtitle">같은 목표를 준비하는 사람들과 공부 인증, 질문, 수험 정보를 자유롭게 나눠보세요.</p>
+        </div>
+        <span class="badge badge-slate">로컬 MVP 라운지</span>
+      </div>
+
+      <div class="community-layout">
+        <!-- TRACK LOUNGE SWITCHER -->
+        <div class="chip-bar" id="communityTrackChips" aria-label="분류별 커뮤니티 전환">
+          ${allTracks.map((t) => `
+            <button type="button" class="chip ${t.id === viewingTrackId ? 'active' : ''}" data-comm-track="${t.id}">
+              <span>${escapeHtml(t.name)}</span>
+              ${t.id === state.profile.trackId ? '<span style="font-size:10px; opacity:0.85;">(내 트랙)</span>' : ''}
+            </button>
+          `).join('')}
+        </div>
+
+        <!-- POST COMPOSER (PRO ONLY; FREE = READ ONLY) -->
+        ${isPro ? `
+          <form class="card community-composer" id="communityPostForm">
+            <div class="composer-top">
+              <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
+                <span class="post-avatar">${escapeHtml((state.profile.nickname || '나').slice(0, 1))}</span>
+                <strong style="font-size:13.5px;">${escapeHtml(state.profile.nickname || '열공수험생')}</strong>
+                ${isLifetime ? '<span class="badge badge-gold">👑 평생 회원</span>' : '<span class="badge badge-indigo">연간 패스</span>'}
+                <span style="font-size:12px; color:var(--text-muted);">· ${escapeHtml(track.name)} 라운지</span>
+              </div>
+
+              <div class="chip-bar" id="composerCatChips">
+                <button type="button" class="chip ${composerCategory === 'free' ? 'active' : ''}" data-comp-cat="free" style="padding:4px 10px; font-size:12px;">자유수다</button>
+                <button type="button" class="chip ${composerCategory === 'study_log' ? 'active' : ''}" data-comp-cat="study_log" style="padding:4px 10px; font-size:12px;">공부인증</button>
+                <button type="button" class="chip ${composerCategory === 'question' ? 'active' : ''}" data-comp-cat="question" style="padding:4px 10px; font-size:12px;">질문·정보</button>
+              </div>
+            </div>
+
+            <textarea
+              class="textarea"
+              id="communityPostInput"
+              placeholder="${escapeHtml(track.name)} 수험생들과 나누고 싶은 이야기를 남겨보세요..."
+              maxlength="500"
+              required
+            ></textarea>
+
+            <div class="composer-bottom">
+              <label class="attach-study-label">
+                <input type="checkbox" id="attachStudyBadgeChk" ${composerCategory === 'study_log' ? 'checked' : ''} />
+                <span>내 오늘 공부시간 배지 첨부 <strong class="mono" style="color:var(--accent);">(${todayBadgeText})</strong></span>
+              </label>
+              <button type="submit" class="btn btn-primary">글 남기기</button>
+            </div>
+          </form>
+        ` : `
+          <div class="pro-lock-box">
+            <div>
+              <div style="font-weight:700; font-size:14px; color:var(--text-primary);">📖 무료 회원은 커뮤니티 열람(읽기)이 가능합니다</div>
+              <div style="font-size:12.5px; color:var(--text-secondary); margin-top:2px;">
+                질문·공부인증·후기 글쓰기 및 댓글 권한은 <strong>연간 패스(8,000원/년) · 평생 패스(30,000원)</strong>에서 개방됩니다.
+              </div>
+            </div>
+            <button type="button" class="btn btn-primary btn-sm" id="commOpenPricingBtn">글쓰기 권한 열기</button>
+          </div>
+        `}
+
+        <!-- CATEGORY FILTER -->
+        <div class="chip-bar" id="communityCatFilter">
+          ${Object.entries(CATEGORY_META).map(([key, meta]) => `
+            <button type="button" class="chip ${activeCategory === key ? 'active' : ''}" data-filter-cat="${key}">
+              ${meta.label}
+            </button>
+          `).join('')}
+        </div>
+
+        <!-- POST FEED -->
+        <div class="post-list" id="communityPostList">
+          ${filteredPosts.length === 0 ? `
+            <div class="card empty-state">
+              <strong>아직 작성된 글이 없습니다</strong>
+              첫 번째 글을 남겨 ${escapeHtml(track.name)} 커뮤니티 대화를 시작해 보세요!
+            </div>
+          ` : filteredPosts.map((post, postIdx) => {
+            const catMeta = CATEGORY_META[post.category] || CATEGORY_META.free;
+            const comments = post.comments || [];
+            const isOpen = commentOpenState.has(post.id)
+              ? commentOpenState.get(post.id)
+              : comments.length > 0;
+            const showInFeedAd = !isPro && postIdx === 1;
+            return `
+              <article class="card post-card" data-post-id="${post.id}">
+                <div class="post-head">
+                  <div class="post-author-row">
+                    <span class="post-avatar">${escapeHtml((post.author || '?').slice(0, 1))}</span>
+                    <span class="post-author">${escapeHtml(post.author)}</span>
+                    ${post.authorTier === 'lifetime' ? '<span class="badge badge-gold">👑 평생 회원</span>' : ''}
+                    <span class="badge ${catMeta.badgeClass}">${catMeta.label}</span>
+                    ${post.studyBadge ? `<span class="badge badge-emerald mono">⏱ ${escapeHtml(post.studyBadge)}</span>` : ''}
+                  </div>
+                  <div style="display:flex; align-items:center; gap:8px;">
+                    <span class="post-time">${DateUtils.formatRelativeTime(post.createdAt)}</span>
+                    ${post.isMine ? `<button type="button" class="btn btn-secondary btn-sm" data-del-post="${post.id}" style="padding:2px 8px; color:var(--danger-text);">삭제</button>` : ''}
+                  </div>
+                </div>
+
+                <div class="post-content">${escapeHtml(post.content)}</div>
+
+                <div class="post-actions">
+                  <button type="button" class="post-act-btn ${post.likedByMe ? 'liked' : ''}" data-like-post="${post.id}">
+                    <span>${post.likedByMe ? '♥' : '♡'}</span>
+                    <span class="mono">${post.likes || 0}</span>
+                  </button>
+                  <button type="button" class="post-act-btn" data-toggle-comments="${post.id}">
+                    <span>💬 댓글</span>
+                    <span class="mono">${comments.length}</span>
+                  </button>
+                </div>
+
+                ${isOpen ? `
+                  <div class="comments-box">
+                    ${comments.map((c) => `
+                      <div class="comment-item">
+                        <div>
+                          <span class="comment-author">${escapeHtml(c.author)}</span>
+                          ${c.authorTier === 'lifetime' ? '<span class="badge badge-gold" style="margin-right:5px; font-size:10px;">👑 평생</span>' : ''}
+                          <span class="comment-text">${escapeHtml(c.text)}</span>
+                        </div>
+                        <div style="display:flex; align-items:center; gap:6px; flex-shrink:0;">
+                          <span class="post-time">${DateUtils.formatRelativeTime(c.createdAt)}</span>
+                          ${c.isMine ? `<button type="button" class="post-act-btn" data-del-comment="${c.id}" data-parent-post="${post.id}" style="padding:1px 6px; color:var(--danger-text);">×</button>` : ''}
+                        </div>
+                      </div>
+                    `).join('')}
+
+                    ${isPro ? `
+                      <form class="comment-form" data-comment-form="${post.id}">
+                        <input type="text" class="input" placeholder="댓글을 입력하고 Enter..." maxlength="200" required style="padding:7px 10px; font-size:13px;" />
+                        <button type="submit" class="btn btn-secondary btn-sm">등록</button>
+                      </form>
+                    ` : `
+                      <div style="font-size:12px; color:var(--text-muted); display:flex; align-items:center; justify-content:space-between; gap:8px;">
+                        <span>🔒 댓글 작성은 연간/평생 패스 회원에게 개방됩니다.</span>
+                        <button type="button" data-comm-upgrade="1" style="color:var(--accent); font-weight:700;">패스 보기</button>
+                      </div>
+                    `}
+                  </div>
+                ` : ''}
+              </article>
+              ${showInFeedAd ? `
+                <div class="native-ad-slot">
+                  <div style="display:flex; align-items:center; gap:10px; flex-wrap:wrap;">
+                    <span class="native-ad-label">AD · 스폰서</span>
+                    <span style="font-size:13px; color:var(--text-secondary);">
+                      <strong style="color:var(--text-primary);">${escapeHtml(track.name)}</strong> 합격자 추천 인강 · 교재 스폰서 피드 슬롯
+                    </span>
+                  </div>
+                  <button type="button" class="btn btn-secondary btn-sm" data-comm-upgrade="1">광고 없이 보기</button>
+                </div>
+              ` : ''}
+            `;
+          }).join('')}
+        </div>
+      </div>
+    `;
+
+    // Track switcher
+    container.querySelector('#communityTrackChips').addEventListener('click', (e) => {
+      const chip = e.target.closest('[data-comm-track]');
+      if (!chip) return;
+      viewingTrackId = chip.dataset.commTrack;
+      activeCategory = 'all';
+      render(container);
+    });
+
+    // Composer category & submit (only rendered when isPro)
+    const commPricingBtn = container.querySelector('#commOpenPricingBtn');
+    if (commPricingBtn) {
+      commPricingBtn.addEventListener('click', () => window.ExamLog.App.openPricingModal());
+    }
+
+    const composerCatChips = container.querySelector('#composerCatChips');
+    if (composerCatChips) {
+      composerCatChips.addEventListener('click', (e) => {
+        const chip = e.target.closest('[data-comp-cat]');
+        if (!chip) return;
+        composerCategory = chip.dataset.compCat;
+        container.querySelectorAll('#composerCatChips .chip').forEach((c) => {
+          c.classList.toggle('active', c.dataset.compCat === composerCategory);
+        });
+        if (composerCategory === 'study_log') {
+          container.querySelector('#attachStudyBadgeChk').checked = true;
+        }
+      });
+    }
+
+    const postForm = container.querySelector('#communityPostForm');
+    if (postForm) {
+      postForm.addEventListener('submit', (e) => {
+        e.preventDefault();
+        const textarea = container.querySelector('#communityPostInput');
+        const content = textarea.value.trim();
+        if (!content) return;
+        const attach = container.querySelector('#attachStudyBadgeChk').checked;
+        const created = Store.CommunityAPI.addPost(viewingTrackId, {
+          category: composerCategory,
+          content,
+          studyBadge: attach ? todayBadgeText : ''
+        });
+        commentOpenState.set(created.id, true);
+        window.ExamLog.App.showToast('게시글이 등록되었습니다.');
+      });
+    }
+
+    // Filter category
+    container.querySelector('#communityCatFilter').addEventListener('click', (e) => {
+      const chip = e.target.closest('[data-filter-cat]');
+      if (!chip) return;
+      activeCategory = chip.dataset.filterCat;
+      render(container);
+    });
+
+    // Post list actions
+    const postList = container.querySelector('#communityPostList');
+    postList.addEventListener('click', (e) => {
+      if (e.target.closest('[data-comm-upgrade]')) {
+        window.ExamLog.App.openPricingModal();
+        return;
+      }
+
+      const likeBtn = e.target.closest('[data-like-post]');
+      if (likeBtn) {
+        Store.CommunityAPI.toggleLike(viewingTrackId, likeBtn.dataset.likePost);
+        return;
+      }
+
+      const toggleBtn = e.target.closest('[data-toggle-comments]');
+      if (toggleBtn) {
+        const pid = toggleBtn.dataset.toggleComments;
+        const targetPost = allPosts.find((p) => p.id === pid);
+        const curOpen = commentOpenState.has(pid)
+          ? commentOpenState.get(pid)
+          : Boolean(targetPost && targetPost.comments && targetPost.comments.length > 0);
+        commentOpenState.set(pid, !curOpen);
+        render(container);
+        return;
+      }
+
+      const delPostBtn = e.target.closest('[data-del-post]');
+      if (delPostBtn) {
+        if (!confirm('작성한 글을 삭제할까요?')) return;
+        Store.CommunityAPI.deletePost(viewingTrackId, delPostBtn.dataset.delPost);
+        window.ExamLog.App.showToast('글을 삭제했습니다.');
+        return;
+      }
+
+      const delCmtBtn = e.target.closest('[data-del-comment]');
+      if (delCmtBtn) {
+        Store.CommunityAPI.deleteComment(
+          viewingTrackId,
+          delCmtBtn.dataset.parentPost,
+          delCmtBtn.dataset.delComment
+        );
+      }
+    });
+
+    postList.addEventListener('submit', (e) => {
+      const form = e.target.closest('[data-comment-form]');
+      if (!form) return;
+      e.preventDefault();
+      const postId = form.dataset.commentForm;
+      const input = form.querySelector('input');
+      const text = input.value.trim();
+      if (!text) return;
+      commentOpenState.set(postId, true);
+      Store.CommunityAPI.addComment(viewingTrackId, postId, text);
+    });
+  }
+
+  window.ExamLog.CommunityView = {
+    render
+  };
+})();

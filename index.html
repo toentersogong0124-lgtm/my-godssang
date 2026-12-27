@@ -1,0 +1,210 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <meta name="theme-color" content="#111318" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <meta name="apple-mobile-web-app-title" content="나의 GOD生" />
+  <link rel="manifest" href="manifest.json" />
+  <link rel="icon" type="image/svg+xml" href="assets/icon.svg" />
+  <link rel="apple-touch-icon" href="assets/icon.svg" />
+  <title>나의 GOD生 — 전문직·편입·대학생 공부시간 타이머 &amp; 플래너</title>
+  <link rel="preconnect" href="https://cdn.jsdelivr.net" />
+  <link href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard/dist/web/static/pretendard.css" rel="stylesheet" />
+  <link rel="stylesheet" href="css/tokens.css" />
+  <link rel="stylesheet" href="css/layout.css" />
+  <link rel="stylesheet" href="css/views.css" />
+</head>
+<body>
+  <div class="app-shell">
+    <!-- TOP HEADER -->
+    <header class="app-header">
+      <div class="header-inner">
+        <button class="brand-btn" id="brandHomeBtn" type="button">
+          <span class="brand-dot"></span>
+          <span>나의 GOD<span style="color:var(--accent);">生</span></span>
+        </button>
+
+        <nav class="top-nav" id="topNav" aria-label="주 메뉴">
+          <button class="nav-tab active" data-tab="timer" type="button">타이머</button>
+          <button class="nav-tab" data-tab="ranking" type="button">주간 랭킹</button>
+          <button class="nav-tab" data-tab="planner" type="button">플래너</button>
+          <button class="nav-tab" data-tab="community" type="button">커뮤니티</button>
+        </nav>
+
+        <div class="header-right">
+          <button class="dday-header-pill" id="headerDdayBtn" type="button" title="D-Day 설정 및 관리">
+            <span class="dday-header-badge mono" id="headerDdayBadge">D-60</span>
+            <span class="dday-header-title" id="headerDdayTitle">목표 시험일</span>
+          </button>
+          <button class="plan-pill" id="headerPlanBtn" type="button" title="요금제 및 권한 확인">무료</button>
+          <button class="track-pill" id="headerTrackBtn" type="button" title="트랙 및 설정 변경">
+            <span class="track-pill-dot"></span>
+            <span id="headerTrackLabel">트랙 선택</span>
+          </button>
+          <button class="icon-btn" id="openSettingsBtn" type="button" title="설정" aria-label="설정">⚙</button>
+        </div>
+      </div>
+    </header>
+
+    <!-- MAIN CONTENT -->
+    <main class="main-container" id="mainView"></main>
+
+    <!-- MOBILE BOTTOM NAV -->
+    <nav class="mobile-nav" id="mobileNav" aria-label="모바일 하단 메뉴">
+      <div class="mobile-nav-grid">
+        <button class="mobile-tab active" data-tab="timer" type="button">
+          <span class="mobile-tab-icon">⏱</span>
+          <span>타이머</span>
+        </button>
+        <button class="mobile-tab" data-tab="ranking" type="button">
+          <span class="mobile-tab-icon">🏆</span>
+          <span>랭킹</span>
+        </button>
+        <button class="mobile-tab" data-tab="planner" type="button">
+          <span class="mobile-tab-icon">📅</span>
+          <span>플래너</span>
+        </button>
+        <button class="mobile-tab" data-tab="community" type="button">
+          <span class="mobile-tab-icon">💬</span>
+          <span>커뮤니티</span>
+        </button>
+      </div>
+    </nav>
+  </div>
+
+  <!-- LANDING / SPLASH OVERLAY -->
+  <div class="landing-overlay" id="landingOverlay" role="dialog" aria-modal="true" aria-label="나의 GOD生 시작 화면"></div>
+
+  <!-- ONBOARDING OVERLAY -->
+  <div class="onboarding-overlay" id="onboardingOverlay" role="dialog" aria-modal="true" aria-label="트랙 선택"></div>
+
+  <!-- SETTINGS MODAL -->
+  <div class="modal-backdrop" id="settingsModal" role="dialog" aria-modal="true" aria-labelledby="settingsModalTitle">
+    <div class="modal-card modal-lg">
+      <div class="modal-header">
+        <h2 class="modal-title" id="settingsModalTitle">트랙 &amp; 과목 설정</h2>
+        <button class="icon-btn" data-close-modal="settingsModal" type="button" aria-label="닫기">×</button>
+      </div>
+      <div class="modal-body" id="settingsModalBody"></div>
+      <div class="modal-footer">
+        <button class="btn btn-secondary" id="exportDataBtn" type="button">JSON 백업</button>
+        <button class="btn btn-secondary" id="importDataBtn" type="button">백업 복원</button>
+        <input type="file" id="importFileInput" accept="application/json" style="display:none;" />
+        <button class="btn btn-primary" data-close-modal="settingsModal" type="button">완료</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- QUICK PLAN EDIT MODAL -->
+  <div class="modal-backdrop" id="planEditModal" role="dialog" aria-modal="true" aria-labelledby="planEditTitle">
+    <div class="modal-card">
+      <div class="modal-header">
+        <h2 class="modal-title" id="planEditTitle">오늘 계획 시간 설정</h2>
+        <button class="icon-btn" data-close-modal="planEditModal" type="button" aria-label="닫기">×</button>
+      </div>
+      <form id="planEditForm">
+        <div class="modal-body">
+          <input type="hidden" id="planEditSubjectId" />
+          <div id="planEditSubjectName" style="font-weight:700; font-size:15px;"></div>
+          <div style="display:grid; grid-template-columns:1fr 1fr; gap:10px;">
+            <div class="field-group">
+              <label class="field-label" for="planEditHours">시간 (h)</label>
+              <input class="input mono" type="number" id="planEditHours" min="0" max="20" value="2" />
+            </div>
+            <div class="field-group">
+              <label class="field-label" for="planEditMins">분 (m)</label>
+              <input class="input mono" type="number" id="planEditMins" min="0" max="55" step="5" value="0" />
+            </div>
+          </div>
+          <div class="chip-bar" id="planQuickPresets">
+            <button type="button" class="chip" data-mins="60">1시간</button>
+            <button type="button" class="chip" data-mins="90">1시간 30분</button>
+            <button type="button" class="chip" data-mins="120">2시간</button>
+            <button type="button" class="chip" data-mins="180">3시간</button>
+            <button type="button" class="chip" data-mins="240">4시간</button>
+          </div>
+        </div>
+        <div class="modal-footer">
+          <button type="button" class="btn btn-secondary" data-close-modal="planEditModal">취소</button>
+          <button type="submit" class="btn btn-primary">저장</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- ALLOWED STUDY APPS MODAL -->
+  <div class="modal-backdrop" id="allowedAppsModal" role="dialog" aria-modal="true" aria-labelledby="allowedAppsModalTitle">
+    <div class="modal-card modal-lg">
+      <div class="modal-header">
+        <h2 class="modal-title" id="allowedAppsModalTitle">집중 잠금 &amp; 공부 허용 앱 관리</h2>
+        <button class="icon-btn" data-close-modal="allowedAppsModal" type="button" aria-label="닫기">×</button>
+      </div>
+      <div class="modal-body" id="allowedAppsModalBody"></div>
+      <div class="modal-footer">
+        <button class="btn btn-primary" data-close-modal="allowedAppsModal" type="button">완료</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- UNAPPROVED AWAY GUARD MODAL -->
+  <div class="modal-backdrop" id="awayGuardModal" role="dialog" aria-modal="true" aria-labelledby="awayGuardTitle">
+    <div class="modal-card">
+      <div class="modal-header">
+        <h2 class="modal-title" id="awayGuardTitle">허용되지 않은 화면 이탈 감지</h2>
+      </div>
+      <div class="modal-body" id="awayGuardBody"></div>
+    </div>
+  </div>
+
+  <!-- D-DAY MANAGER MODAL -->
+  <div class="modal-backdrop" id="ddayModal" role="dialog" aria-modal="true" aria-labelledby="ddayModalTitle">
+    <div class="modal-card">
+      <div class="modal-header">
+        <h2 class="modal-title" id="ddayModalTitle">시험 D-Day 관리</h2>
+        <button class="icon-btn" data-close-modal="ddayModal" type="button" aria-label="닫기">×</button>
+      </div>
+      <div class="modal-body" id="ddayModalBody"></div>
+      <div class="modal-footer">
+        <button class="btn btn-primary" data-close-modal="ddayModal" type="button">완료</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- PRICING & PLAN MODAL -->
+  <div class="modal-backdrop" id="pricingModal" role="dialog" aria-modal="true" aria-labelledby="pricingModalTitle">
+    <div class="modal-card modal-lg">
+      <div class="modal-header">
+        <h2 class="modal-title" id="pricingModalTitle">「나의 GOD生-플래너」 요금제 및 권한 구조</h2>
+        <button class="icon-btn" data-close-modal="pricingModal" type="button" aria-label="닫기">×</button>
+      </div>
+      <div class="modal-body" id="pricingModalBody"></div>
+      <div class="modal-footer">
+        <span style="font-size:12px; color:var(--text-muted); margin-right:auto;">* MVP 데모에서는 각 패스를 클릭해 권한 변화를 즉시 체험해 볼 수 있습니다.</span>
+        <button class="btn btn-secondary" data-close-modal="pricingModal" type="button">닫기</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- TOAST -->
+  <div class="toast" id="toast"></div>
+
+  <!-- SCRIPTS (defer order guarantees file:// compatibility without CORS issues) -->
+  <script defer src="js/data/tracks.js"></script>
+  <script defer src="js/data/mockRankings.js"></script>
+  <script defer src="js/data/mockCommunity.js"></script>
+  <script defer src="js/core/dateUtils.js"></script>
+  <script defer src="js/core/store.js"></script>
+  <script defer src="js/core/auth.js"></script>
+  <script defer src="js/core/timerEngine.js"></script>
+  <script defer src="js/views/landingView.js"></script>
+  <script defer src="js/views/onboardingView.js"></script>
+  <script defer src="js/views/timerView.js"></script>
+  <script defer src="js/views/plannerView.js"></script>
+  <script defer src="js/views/rankingView.js"></script>
+  <script defer src="js/views/communityView.js"></script>
+  <script defer src="js/app.js"></script>
+</body>
+</html>

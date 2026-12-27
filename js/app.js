@@ -1,0 +1,625 @@
+(function () {
+  'use strict';
+
+  window.ExamLog = window.ExamLog || {};
+
+  let activeTab = 'timer'; // 'timer' | 'ranking' | 'planner' | 'community'
+  let planEditTargetDate = null;
+  let toastTimeout = null;
+
+  function showToast(msg) {
+    const el = document.getElementById('toast');
+    if (!el) return;
+    el.textContent = msg;
+    el.classList.add('show');
+    clearTimeout(toastTimeout);
+    toastTimeout = setTimeout(() => el.classList.remove('show'), 2200);
+  }
+
+  function openModal(id) {
+    const el = document.getElementById(id);
+    if (el) el.classList.add('open');
+  }
+
+  function closeModal(id) {
+    const el = document.getElementById(id);
+    if (el) el.classList.remove('open');
+  }
+
+  function closeAllModals() {
+    document.querySelectorAll('.modal-backdrop.open').forEach((m) => m.classList.remove('open'));
+  }
+
+  function openSettingsModal() {
+    window.ExamLog.OnboardingView.renderSettingsModal();
+    openModal('settingsModal');
+  }
+
+  function renderAllowedAppsModal() {
+    const body = document.getElementById('allowedAppsModalBody');
+    const Store = window.ExamLog.Store;
+    const { escapeHtml } = window.ExamLog.DateUtils;
+    const state = Store.getState();
+    const guard = state.focusGuard;
+
+    body.innerHTML = `
+      <div class="guard-notice-box">
+        <strong>원칙: 공부 중 다른 핸드폰 앱 사용 차단</strong><br />
+        아래에서 사용자가 직접 허락한 <strong>공부 관련 앱</strong>만 화이트리스트로 인정됩니다.
+        타이머 화면에서 허용 앱을 선택하고 이동하면 공부시간이 그대로 유지되며, 미허용 이탈 시 복귀할 때 차감 여부를 확인합니다.
+        <div style="margin-top:4px; opacity:0.8; font-size:11.5px;">
+          * 웹 브라우저 MVP에서는 화면 이탈 감지·시간 검증으로 동작하며, 추후 모바일 앱 패키징 시 OS 앱 잠금 API와 그대로 연동됩니다.
+        </div>
+      </div>
+
+      <div style="display:flex; align-items:center; justify-content:space-between; padding:10px 12px; border-radius:var(--radius-sm); background:var(--bg-elevated); border:1px solid var(--border);">
+        <div>
+          <div style="font-weight:700; font-size:13.5px;">타 앱 차단 집중 잠금 모드</div>
+          <div style="font-size:12px; color:var(--text-secondary);">공부 타이머 작동 중 허용되지 않은 이탈을 감지합니다.</div>
+        </div>
+        <button type="button" class="btn ${guard.enabled ? 'btn-primary' : 'btn-secondary'} btn-sm" id="toggleFocusGuardBtn">
+          ${guard.enabled ? '🔒 잠금 ON' : '🔓 잠금 OFF'}
+        </button>
+      </div>
+
+      <form id="addAllowedAppForm" style="display:flex; gap:8px; flex-wrap:wrap;">
+        <input type="text" class="input" id="newAllowedAppName" placeholder="허용할 공부 앱 이름 (예: 메가스터디, 안키, 스캔앱)" maxlength="24" style="flex:1; min-width:180px;" required />
+        <select class="select" id="newAllowedAppCat" style="width:110px;">
+          <option value="필기">필기</option>
+          <option value="강의">강의</option>
+          <option value="사전">사전</option>
+          <option value="교재">교재</option>
+          <option value="도구">도구</option>
+        </select>
+        <button type="submit" class="btn btn-primary">허용 앱 추가</button>
+      </form>
+
+      <div class="field-group">
+        <div class="field-label">허용 앱 목록 (클릭하여 공부 관련 앱으로 허락/해제)</div>
+        <div class="allowed-app-grid" id="allowedAppGrid">
+          ${guard.allowedApps.map((app) => `
+            <div class="allowed-app-row ${app.enabled ? 'enabled' : ''}" data-toggle-app="${app.id}">
+              <div class="allowed-app-left">
+                <span class="todo-check" style="${app.enabled ? 'background:var(--success); border-color:var(--success); color:#fff;' : ''}">${app.enabled ? '✓' : ''}</span>
+                <div style="min-width:0;">
+                  <div class="allowed-app-name">${escapeHtml(app.name)}</div>
+                  <div style="font-size:11px; color:var(--text-muted);">${escapeHtml(app.category)} · ${app.enabled ? '허용됨' : '차단됨'}</div>
+                </div>
+              </div>
+              ${!app.isPreset ? `<button type="button" class="btn btn-danger btn-sm" data-del-app="${app.id}" style="padding:2px 7px;">×</button>` : ''}
+            </div>
+          `).join('')}
+        </div>
+      </div>
+    `;
+
+    body.querySelector('#toggleFocusGuardBtn').addEventListener('click', () => {
+      Store.setFocusGuardEnabled(!guard.enabled);
+      renderAllowedAppsModal();
+      showToast(Store.getState().focusGuard.enabled ? '타 앱 차단 원칙을 켰습니다.' : '집중 잠금 모드를 껐습니다.');
+    });
+
+    body.querySelector('#addAllowedAppForm').addEventListener('submit', (e) => {
+      e.preventDefault();
+      const nameInput = body.querySelector('#newAllowedAppName');
+      const catSelect = body.querySelector('#newAllowedAppCat');
+      const name = nameInput.value.trim();
+      if (!name) return;
+      Store.addAllowedApp(name, catSelect.value);
+      nameInput.value = '';
+      renderAllowedAppsModal();
+      showToast(`'${name}' 앱을 공부 허용 앱으로 등록했습니다.`);
+    });
+
+    body.querySelector('#allowedAppGrid').addEventListener('click', (e) => {
+      const delBtn = e.target.closest('[data-del-app]');
+      if (delBtn) {
+        e.stopPropagation();
+        Store.deleteAllowedApp(delBtn.dataset.delApp);
+        renderAllowedAppsModal();
+        showToast('허용 앱을 삭제했습니다.');
+        return;
+      }
+      const row = e.target.closest('[data-toggle-app]');
+      if (row) {
+        Store.toggleAllowedApp(row.dataset.toggleApp);
+        renderAllowedAppsModal();
+      }
+    });
+  }
+
+  function openAllowedAppsModal() {
+    renderAllowedAppsModal();
+    openModal('allowedAppsModal');
+  }
+
+  function renderPricingModal() {
+    const body = document.getElementById('pricingModalBody');
+    const Store = window.ExamLog.Store;
+    const tier = Store.getTier();
+
+    body.innerHTML = `
+      <div class="pricing-grid">
+        <div class="pricing-card ${tier === 'free' ? 'is-current' : ''}">
+          <div>
+            <div style="display:flex; align-items:center; justify-content:space-between;">
+              <strong>무료 (Free)</strong>
+              ${tier === 'free' ? '<span class="badge badge-emerald">이용 중</span>' : ''}
+            </div>
+            <div class="pricing-price mono">0원</div>
+            <p style="font-size:12px; color:var(--text-secondary); margin-top:6px;">
+              트랙 1개 · 기본 타이머/플래너 · 대표 1과목 Top 10 · 커뮤니티 읽기
+            </p>
+          </div>
+          <button type="button" class="btn ${tier === 'free' ? 'btn-secondary' : 'btn-secondary'}" data-select-tier="free" ${tier === 'free' ? 'disabled' : ''}>
+            ${tier === 'free' ? '현재 플랜' : '무료 플랜으로 전환'}
+          </button>
+        </div>
+
+        <div class="pricing-card featured ${tier === 'annual' ? 'is-current' : ''}">
+          <div>
+            <div style="display:flex; align-items:center; justify-content:space-between;">
+              <strong style="color:var(--accent);">연간 패스</strong>
+              ${tier === 'annual' ? '<span class="badge badge-emerald">이용 중</span>' : '<span class="badge badge-indigo">추천</span>'}
+            </div>
+            <div class="pricing-price mono">8,000원 <span>/ 년</span></div>
+            <p style="font-size:12px; color:var(--text-secondary); margin-top:6px;">
+              멀티 트랙 · 자동 이월 · 회독 역산 · 전 과목 Top 10 · AI 분석 · 커뮤니티 글쓰기 · 광고 제거
+            </p>
+          </div>
+          <button type="button" class="btn btn-primary" data-select-tier="annual" ${tier === 'annual' ? 'disabled' : ''}>
+            ${tier === 'annual' ? '현재 플랜' : '연간 패스 시작하기'}
+          </button>
+        </div>
+
+        <div class="pricing-card ${tier === 'lifetime' ? 'is-current' : ''}">
+          <div>
+            <div style="display:flex; align-items:center; justify-content:space-between;">
+              <strong>평생 패스</strong>
+              ${tier === 'lifetime' ? '<span class="badge badge-emerald">이용 중</span>' : '<span class="badge badge-gold">👑 영구 소장</span>'}
+            </div>
+            <div class="pricing-price mono">30,000원 <span>/ 1회</span></div>
+            <p style="font-size:12px; color:var(--text-secondary); margin-top:6px;">
+              연간 패스 전체 기능 영구 소장 + <strong>👑 평생 회원 전용 배지</strong> 부여
+            </p>
+          </div>
+          <button type="button" class="btn ${tier === 'lifetime' ? 'btn-secondary' : 'btn-primary'}" data-select-tier="lifetime" ${tier === 'lifetime' ? 'disabled' : ''}>
+            ${tier === 'lifetime' ? '현재 플랜' : '평생 패스 소장하기'}
+          </button>
+        </div>
+      </div>
+
+      <div style="overflow-x:auto; border:1px solid var(--border); border-radius:var(--radius-md);">
+        <table class="pricing-table">
+          <thead>
+            <tr>
+              <th>구분</th>
+              <th>무료 (Free)</th>
+              <th>연간 패스 (8,000원 / 년)</th>
+              <th>평생 패스 (30,000원)</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td>핵심 플래너</td>
+              <td>트랙 1개, 1·2차 과목 타이머, 월/주(5칸)/일 기본 계획</td>
+              <td>전체 기능 무제한 (멀티 트랙, 미완료 자동 이월, 회독 역산 등)</td>
+              <td>연간 패스와 동일 (<strong>영구 소장</strong>)</td>
+            </tr>
+            <tr>
+              <td>주간 Top 10 랭킹</td>
+              <td>기본 열람 (1개 과목 / 내 순위)</td>
+              <td>전 과목 Top 10 &amp; 상위권 익명 패턴 비교</td>
+              <td>연간 패스와 동일</td>
+            </tr>
+            <tr>
+              <td>데이터 저장 / 분석</td>
+              <td>최근 7~30일 기록, 단일 기기</td>
+              <td>무제한 기록, 기기 간 실시간 클라우드 동기화, 과목별 편식·AI 분석</td>
+              <td>연간 패스와 동일</td>
+            </tr>
+            <tr>
+              <td>커뮤니티</td>
+              <td><strong>열람(읽기) 가능</strong></td>
+              <td><strong>글쓰기(질문·인증·후기) 권한 개방</strong></td>
+              <td><strong>글쓰기 + 평생 회원 전용 배지 등</strong></td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    `;
+
+    body.querySelectorAll('[data-select-tier]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const nextTier = btn.dataset.selectTier;
+        Store.setMembershipTier(nextTier);
+        renderPricingModal();
+        const names = { free: '무료 플랜', annual: '연간 패스', lifetime: '👑 평생 패스' };
+        showToast(`${names[nextTier]} 권한이 적용되었습니다.`);
+      });
+    });
+  }
+
+  function openPricingModal() {
+    renderPricingModal();
+    openModal('pricingModal');
+  }
+
+  function renderDdayModal() {
+    const body = document.getElementById('ddayModalBody');
+    const Store = window.ExamLog.Store;
+    const DateUtils = window.ExamLog.DateUtils;
+    const { escapeHtml } = DateUtils;
+    const state = Store.getState();
+    const ddays = state.ddays || [];
+
+    body.innerHTML = `
+      <div class="dday-list" id="ddayModalList">
+        ${ddays.length === 0 ? '<div class="empty-state" style="padding:18px;">등록된 D-Day가 없습니다. 아래에서 목표 시험일을 추가해 보세요.</div>' : ddays.map((d) => {
+          const info = DateUtils.getDdayInfo(d.targetDate);
+          const isActive = d.id === state.activeDdayId;
+          return `
+            <div class="dday-item-row ${isActive ? 'active' : ''}" data-select-dday="${d.id}">
+              <div style="display:flex; align-items:center; gap:9px; min-width:0;">
+                <span class="dday-header-badge mono ${info.urgent ? 'urgent' : ''}">${info.badge}</span>
+                <div style="min-width:0;">
+                  <div style="font-size:13.5px; font-weight:700; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;">${escapeHtml(d.title)}</div>
+                  <div class="mono" style="font-size:11.5px; color:var(--text-muted);">${info.formatted}</div>
+                </div>
+              </div>
+              <button type="button" class="btn btn-danger btn-sm" data-del-dday="${d.id}" style="padding:3px 8px;">×</button>
+            </div>
+          `;
+        }).join('')}
+      </div>
+
+      <form id="addDdayForm" style="display:flex; flex-direction:column; gap:10px; border-top:1px solid var(--border); padding-top:14px;">
+        <div class="field-label">새 시험 D-Day 추가</div>
+        <input type="text" class="input" id="newDdayTitleInput" placeholder="예: 1차 시험일, 전기기술사 필기, 편입 본고사" maxlength="40" required />
+        <div style="display:grid; grid-template-columns:1fr auto; gap:8px;">
+          <input type="date" class="input" id="newDdayDateInput" value="${DateUtils.addDays(DateUtils.todayKey(), 60)}" required />
+          <button type="submit" class="btn btn-primary">추가 &amp; 대표 설정</button>
+        </div>
+      </form>
+    `;
+
+    body.querySelector('#ddayModalList').addEventListener('click', (e) => {
+      const delBtn = e.target.closest('[data-del-dday]');
+      if (delBtn) {
+        e.stopPropagation();
+        Store.deleteDday(delBtn.dataset.delDday);
+        renderDdayModal();
+        showToast('D-Day를 삭제했습니다.');
+        return;
+      }
+      const row = e.target.closest('[data-select-dday]');
+      if (row) {
+        Store.selectDday(row.dataset.selectDday);
+        renderDdayModal();
+        showToast('대표 D-Day를 변경했습니다.');
+      }
+    });
+
+    body.querySelector('#addDdayForm').addEventListener('submit', (e) => {
+      e.preventDefault();
+      const titleInput = body.querySelector('#newDdayTitleInput');
+      const dateInput = body.querySelector('#newDdayDateInput');
+      if (!titleInput.value.trim() || !dateInput.value) return;
+      Store.addDday(titleInput.value, dateInput.value);
+      titleInput.value = '';
+      renderDdayModal();
+      showToast('새 시험 D-Day가 등록되었습니다.');
+    });
+  }
+
+  function openDdayModal() {
+    renderDdayModal();
+    openModal('ddayModal');
+  }
+
+  function handleAwayReturn({ awaySec, subjectId, usedAllowedAppId }) {
+    const Store = window.ExamLog.Store;
+    const DateUtils = window.ExamLog.DateUtils;
+    const { escapeHtml } = DateUtils;
+    const state = Store.getState();
+
+    // If user had explicitly toggled an allowed study app before leaving -> auto-approve!
+    if (usedAllowedAppId) {
+      const allowedApp = state.focusGuard.allowedApps.find((a) => a.id === usedAllowedAppId && a.enabled);
+      if (allowedApp) {
+        Store.recordAwayLog({
+          durationSec: awaySec,
+          status: 'allowed',
+          appName: allowedApp.name,
+          subjectId
+        });
+        showToast(`'${allowedApp.name}' 사용(${DateUtils.formatHMS(awaySec)}) — 공부시간 인정됨`);
+        return;
+      }
+    }
+
+    // Otherwise show Unapproved Away Guard Modal
+    const body = document.getElementById('awayGuardBody');
+    const enabledApps = Store.getEnabledAllowedApps();
+    const sub = Store.findSubjectById(subjectId);
+
+    body.innerHTML = `
+      <div class="away-warning-banner">
+        <strong>${escapeHtml(sub ? sub.name : '공부')}</strong> 측정 중 허용 앱 선택 없이
+        <strong class="mono">${DateUtils.formatHMS(awaySec)}</strong> 동안 화면을 이탈했습니다.<br />
+        원칙상 공부 외 타 앱 사용 시간은 제외됩니다.
+      </div>
+
+      ${enabledApps.length > 0 ? `
+        <div class="field-group">
+          <div class="field-label">허용된 공부 앱 사용이었다면 선택해서 공부시간 인정받기</div>
+          <div class="chip-bar" id="awayApproveChips">
+            ${enabledApps.map((app) => `
+              <button type="button" class="chip" data-approve-app="${app.id}">
+                ✓ ${escapeHtml(app.name)} 사용이었음
+              </button>
+            `).join('')}
+          </div>
+        </div>
+      ` : ''}
+
+      <div style="display:flex; gap:8px; justify-content:space-between; flex-wrap:wrap; border-top:1px solid var(--border); padding-top:12px;">
+        <button type="button" class="btn btn-secondary btn-sm" id="awayManageAppsBtn">허용 앱 설정</button>
+        <button type="button" class="btn btn-danger" id="awayExcludeTimeBtn">이탈 시간(${DateUtils.formatHMS(awaySec)}) 제외하고 복귀</button>
+      </div>
+    `;
+
+    openModal('awayGuardModal');
+
+    const chips = body.querySelector('#awayApproveChips');
+    if (chips) {
+      chips.addEventListener('click', (e) => {
+        const btn = e.target.closest('[data-approve-app]');
+        if (!btn) return;
+        const app = enabledApps.find((a) => a.id === btn.dataset.approveApp);
+        Store.recordAwayLog({
+          durationSec: awaySec,
+          status: 'allowed',
+          appName: app ? app.name : '공부 앱',
+          subjectId
+        });
+        closeModal('awayGuardModal');
+        showToast(`'${app ? app.name : '공부 앱'}' 사용으로 인정되어 공부시간이 유지됩니다.`);
+      });
+    }
+
+    body.querySelector('#awayManageAppsBtn').addEventListener('click', () => {
+      closeModal('awayGuardModal');
+      openAllowedAppsModal();
+    });
+
+    body.querySelector('#awayExcludeTimeBtn').addEventListener('click', () => {
+      window.ExamLog.TimerEngine.deductFromActiveSession(awaySec);
+      Store.recordAwayLog({
+        durationSec: awaySec,
+        status: 'excluded',
+        appName: '미허용 이탈',
+        subjectId
+      });
+      closeModal('awayGuardModal');
+      showToast(`미허용 이탈 ${DateUtils.formatHMS(awaySec)}을 공부시간에서 제외했습니다.`);
+    });
+  }
+
+  function openPlanEditModal(subjectId, dateKey) {
+    const Store = window.ExamLog.Store;
+    const DateUtils = window.ExamLog.DateUtils;
+    planEditTargetDate = dateKey || DateUtils.todayKey();
+
+    const sub = Store.findSubjectById(subjectId);
+    const rec = Store.getDayRecord(planEditTargetDate);
+    const curMin = rec.subjectPlannedMin[subjectId] || 0;
+
+    document.getElementById('planEditSubjectId').value = subjectId;
+    document.getElementById('planEditSubjectName').textContent = `${sub ? sub.name : '과목'} (${DateUtils.formatDateDisplay(planEditTargetDate)})`;
+    document.getElementById('planEditHours').value = Math.floor(curMin / 60);
+    document.getElementById('planEditMins').value = curMin % 60;
+    openModal('planEditModal');
+  }
+
+  function renderHeader() {
+    const Store = window.ExamLog.Store;
+    const state = Store.getState();
+    const track = window.ExamLog.Tracks.getTrack(state.profile.trackId);
+    const tier = Store.getTier();
+
+    const label = document.getElementById('headerTrackLabel');
+    if (label) {
+      label.textContent = track.name;
+    }
+
+    const planBtn = document.getElementById('headerPlanBtn');
+    if (planBtn) {
+      planBtn.className = `plan-pill tier-${tier}`;
+      planBtn.textContent = tier === 'lifetime' ? '👑 평생 패스' : (tier === 'annual' ? '연간 패스' : '무료 · 업그레이드');
+    }
+
+    const activeDday = Store.getActiveDday();
+    const ddayBadge = document.getElementById('headerDdayBadge');
+    const ddayTitle = document.getElementById('headerDdayTitle');
+    if (ddayBadge && ddayTitle) {
+      if (activeDday) {
+        const info = window.ExamLog.DateUtils.getDdayInfo(activeDday.targetDate);
+        ddayBadge.textContent = info.badge;
+        ddayBadge.classList.toggle('urgent', info.urgent);
+        ddayTitle.textContent = activeDday.title;
+      } else {
+        ddayBadge.textContent = 'D-?';
+        ddayBadge.classList.remove('urgent');
+        ddayTitle.textContent = 'D-Day 설정';
+      }
+    }
+
+    document.querySelectorAll('#topNav [data-tab]').forEach((btn) => {
+      btn.classList.toggle('active', btn.dataset.tab === activeTab);
+    });
+    document.querySelectorAll('#mobileNav [data-tab]').forEach((btn) => {
+      btn.classList.toggle('active', btn.dataset.tab === activeTab);
+    });
+  }
+
+  function renderMain() {
+    const mainEl = document.getElementById('mainView');
+    if (!mainEl) return;
+
+    renderHeader();
+
+    if (activeTab === 'timer') {
+      window.ExamLog.TimerView.render(mainEl);
+    } else if (activeTab === 'ranking') {
+      window.ExamLog.RankingView.render(mainEl);
+    } else if (activeTab === 'planner') {
+      window.ExamLog.PlannerView.render(mainEl);
+    } else if (activeTab === 'community') {
+      window.ExamLog.CommunityView.render(mainEl);
+    }
+  }
+
+  function switchTab(tab) {
+    if (!['timer', 'ranking', 'planner', 'community'].includes(tab)) return;
+    activeTab = tab;
+    renderMain();
+    window.scrollTo({ top: 0, behavior: 'instant' });
+  }
+
+  function bindGlobalEvents() {
+    document.getElementById('brandHomeBtn').addEventListener('click', () => switchTab('timer'));
+
+    document.getElementById('topNav').addEventListener('click', (e) => {
+      const btn = e.target.closest('[data-tab]');
+      if (btn) switchTab(btn.dataset.tab);
+    });
+
+    document.getElementById('mobileNav').addEventListener('click', (e) => {
+      const btn = e.target.closest('[data-tab]');
+      if (btn) switchTab(btn.dataset.tab);
+    });
+
+    document.getElementById('headerDdayBtn').addEventListener('click', openDdayModal);
+    document.getElementById('headerPlanBtn').addEventListener('click', openPricingModal);
+    document.getElementById('headerTrackBtn').addEventListener('click', openSettingsModal);
+    document.getElementById('openSettingsBtn').addEventListener('click', openSettingsModal);
+
+    // Quick plan edit modal
+    document.getElementById('planQuickPresets').addEventListener('click', (e) => {
+      const btn = e.target.closest('[data-mins]');
+      if (!btn) return;
+      const mins = Number(btn.dataset.mins);
+      document.getElementById('planEditHours').value = Math.floor(mins / 60);
+      document.getElementById('planEditMins').value = mins % 60;
+    });
+
+    document.getElementById('planEditForm').addEventListener('submit', (e) => {
+      e.preventDefault();
+      const subId = document.getElementById('planEditSubjectId').value;
+      const h = Math.max(0, Number(document.getElementById('planEditHours').value) || 0);
+      const m = Math.max(0, Number(document.getElementById('planEditMins').value) || 0);
+      window.ExamLog.Store.setSubjectPlannedMin(planEditTargetDate, subId, h * 60 + m);
+      closeModal('planEditModal');
+      showToast('계획 시간을 저장했습니다.');
+    });
+
+    // Export / Import JSON backup
+    document.getElementById('exportDataBtn').addEventListener('click', () => {
+      const state = window.ExamLog.Store.getState();
+      const blob = new Blob([JSON.stringify(state, null, 2)], { type: 'application/json' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `my-godsaeng-backup-${window.ExamLog.DateUtils.todayKey()}.json`;
+      a.click();
+      URL.revokeObjectURL(url);
+      showToast('백업 파일을 다운로드했습니다.');
+    });
+
+    document.getElementById('importDataBtn').addEventListener('click', () => {
+      document.getElementById('importFileInput').click();
+    });
+
+    document.getElementById('importFileInput').addEventListener('change', (e) => {
+      const file = e.target.files && e.target.files[0];
+      if (!file) return;
+      const reader = new FileReader();
+      reader.onload = () => {
+        try {
+          const parsed = JSON.parse(String(reader.result));
+          if (!parsed || typeof parsed !== 'object' || !parsed.profile) {
+            throw new Error('Invalid format');
+          }
+          window.ExamLog.Store.replaceState(parsed);
+          window.ExamLog.OnboardingView.renderSettingsModal();
+          showToast('백업 데이터를 복원했습니다.');
+        } catch {
+          showToast('올바른 나의 GOD生 백업 파일이 아닙니다.');
+        }
+      };
+      reader.readAsText(file);
+      e.target.value = '';
+    });
+
+    // Modal closing
+    document.querySelectorAll('[data-close-modal]').forEach((btn) => {
+      btn.addEventListener('click', () => closeModal(btn.dataset.closeModal));
+    });
+
+    document.querySelectorAll('.modal-backdrop').forEach((backdrop) => {
+      backdrop.addEventListener('click', (e) => {
+        if (e.target === backdrop) backdrop.classList.remove('open');
+      });
+    });
+
+    document.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape') closeAllModals();
+    });
+  }
+
+  function bootstrap() {
+    window.ExamLog.App = {
+      showToast,
+      switchTab,
+      openSettingsModal,
+      openAllowedAppsModal,
+      openPricingModal,
+      openDdayModal,
+      openPlanEditModal
+    };
+
+    if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost')) {
+      navigator.serviceWorker.register('./sw.js').catch(() => {});
+    }
+
+    bindGlobalEvents();
+    window.ExamLog.TimerEngine.init();
+    window.ExamLog.TimerEngine.onAwayReturn(handleAwayReturn);
+
+    // Re-render active view when store updates
+    window.ExamLog.Store.subscribe(() => {
+      window.ExamLog.LandingView.render();
+      window.ExamLog.OnboardingView.renderOnboarding();
+      renderMain();
+    });
+
+    // Lightweight 1-sec live clock update on Timer view
+    window.ExamLog.TimerEngine.onTick(() => {
+      if (activeTab === 'timer') {
+        const mainEl = document.getElementById('mainView');
+        if (mainEl) window.ExamLog.TimerView.updateLiveDigits(mainEl);
+      }
+    });
+
+    window.ExamLog.LandingView.render();
+    window.ExamLog.OnboardingView.renderOnboarding();
+    renderMain();
+  }
+
+  if (document.readyState === 'loading') {
+    document.addEventListener('DOMContentLoaded', bootstrap);
+  } else {
+    bootstrap();
+  }
+})();

@@ -1,0 +1,552 @@
+(function () {
+  'use strict';
+
+  window.ExamLog = window.ExamLog || {};
+
+  const STORAGE_KEY = 'exam_log_mvp_v1';
+  const listeners = new Set();
+
+  function createDefaultAllowedApps() {
+    return [
+      { id: 'app_goodnotes', name: '굿노트', category: '필기', enabled: true, isPreset: true },
+      { id: 'app_samsung_notes', name: '삼성 노트', category: '필기', enabled: false, isPreset: true },
+      { id: 'app_notability', name: '노타빌리티', category: '필기', enabled: false, isPreset: true },
+      { id: 'app_dict', name: '네이버 사전 · 파파고', category: '사전', enabled: true, isPreset: true },
+      { id: 'app_lecture', name: '인강 앱', category: '강의', enabled: true, isPreset: true },
+      { id: 'app_pdf', name: 'PDF 뷰어', category: '교재', enabled: false, isPreset: true },
+      { id: 'app_calc', name: '공학 · 재무 계산기', category: '도구', enabled: false, isPreset: true },
+      { id: 'app_notion', name: '노션 · 원노트', category: '정리', enabled: false, isPreset: true }
+    ];
+  }
+
+  function createDefaultState() {
+    return {
+      version: 4,
+      auth: {
+        signedIn: false,
+        provider: null,
+        email: '',
+        name: '',
+        signedInAt: null
+      },
+      membership: {
+        tier: 'free', // 'free' | 'annual' | 'lifetime'
+        upgradedAt: null
+      },
+      plannerExtras: {
+        targetExamDate: '',
+        targetCycles: 3,
+        totalUnits: 600
+      },
+      ddays: [
+        {
+          id: 'dday_default',
+          title: '목표 시험일',
+          targetDate: window.ExamLog.DateUtils.addDays(window.ExamLog.DateUtils.todayKey(), 60)
+        }
+      ],
+      activeDdayId: 'dday_default',
+      profile: {
+        onboarded: false,
+        trackId: 'cpa',
+        nickname: '열공수험생',
+        activeExamStage: '1st'
+      },
+      // Per-track user subject overrides & custom subjects
+      // customSubjects[trackId] = { '1st': [...], '2nd': [...] } or { all: [...] }
+      customSubjects: {},
+      // Hidden preset subject IDs (for users who delete a preset subject)
+      hiddenSubjectIds: [],
+      // Renamed preset subject titles { [subjectId]: newName }
+      renamedSubjects: {},
+      activeTimer: null, // { subjectId, trackId, startedAt }
+      focusGuard: {
+        enabled: true,
+        allowedApps: createDefaultAllowedApps(),
+        activeAllowedAppId: null,
+        awayLogs: []
+      },
+      dailyRecords: {}, // { 'YYYY-MM-DD': { subjectStudiedSec: {}, subjectPlannedMin: {}, todos: [] } }
+      weeklyPlans: {},  // { 'YYYY-MM-DD(Mon)': [{ text, done } x 5] }
+      monthlyMemos: {}, // { 'YYYY-MM-DD': string }
+      community: {
+        postsByTrack: window.ExamLog.MockCommunity.buildSeedPosts()
+      }
+    };
+  }
+
+  function normalizeState(raw) {
+    const base = createDefaultState();
+    if (!raw || typeof raw !== 'object') return base;
+
+    const mergedPostsByTrack = { ...base.community.postsByTrack };
+    const savedPosts = (raw.community && raw.community.postsByTrack) || {};
+    Object.keys(savedPosts).forEach((tId) => {
+      if (Array.isArray(savedPosts[tId]) && savedPosts[tId].length > 0) {
+        mergedPostsByTrack[tId] = savedPosts[tId];
+      }
+    });
+
+    const merged = {
+      ...base,
+      ...raw,
+      auth: { ...base.auth, ...(raw.auth || {}) },
+      membership: { ...base.membership, ...(raw.membership || {}) },
+      plannerExtras: { ...base.plannerExtras, ...(raw.plannerExtras || {}) },
+      ddays: (Array.isArray(raw.ddays) && raw.ddays.length > 0) ? raw.ddays : base.ddays,
+      activeDdayId: raw.activeDdayId || (Array.isArray(raw.ddays) && raw.ddays[0] ? raw.ddays[0].id : base.activeDdayId),
+      profile: { ...base.profile, ...(raw.profile || {}) },
+      customSubjects: raw.customSubjects || {},
+      hiddenSubjectIds: Array.isArray(raw.hiddenSubjectIds) ? raw.hiddenSubjectIds : [],
+      renamedSubjects: raw.renamedSubjects || {},
+      focusGuard: {
+        enabled: raw.focusGuard && typeof raw.focusGuard.enabled === 'boolean' ? raw.focusGuard.enabled : true,
+        allowedApps: (raw.focusGuard && Array.isArray(raw.focusGuard.allowedApps) && raw.focusGuard.allowedApps.length > 0)
+          ? raw.focusGuard.allowedApps
+          : createDefaultAllowedApps(),
+        activeAllowedAppId: (raw.focusGuard && raw.focusGuard.activeAllowedAppId) || null,
+        awayLogs: (raw.focusGuard && Array.isArray(raw.focusGuard.awayLogs)) ? raw.focusGuard.awayLogs : []
+      },
+      dailyRecords: raw.dailyRecords || {},
+      weeklyPlans: raw.weeklyPlans || {},
+      monthlyMemos: raw.monthlyMemos || {},
+      community: {
+        postsByTrack: mergedPostsByTrack
+      }
+    };
+
+    // Migrate old split transfer track IDs cleanly to unified 'transfer' track
+    const legacyTransferMap = {
+      transfer_arts: 'arts',
+      transfer_sci: 'sci',
+      transfer_med: 'med'
+    };
+    if (legacyTransferMap[merged.profile.trackId]) {
+      merged.profile.activeExamStage = legacyTransferMap[merged.profile.trackId];
+      merged.profile.trackId = 'transfer';
+    }
+
+    // Ensure trackId is valid
+    if (!window.ExamLog.Tracks.TRACKS[merged.profile.trackId]) {
+      merged.profile.trackId = 'cpa';
+    }
+    return merged;
+  }
+
+  function load() {
+    try {
+      const str = localStorage.getItem(STORAGE_KEY);
+      if (!str) return createDefaultState();
+      return normalizeState(JSON.parse(str));
+    } catch {
+      return createDefaultState();
+    }
+  }
+
+  let state = load();
+
+  function save(notify = true) {
+    try {
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+    } catch {
+      // Ignore quota errors gracefully
+    }
+    if (notify) {
+      listeners.forEach((fn) => {
+        try { fn(state); } catch (e) { console.error(e); }
+      });
+    }
+  }
+
+  function subscribe(fn) {
+    listeners.add(fn);
+    return () => listeners.delete(fn);
+  }
+
+  function getState() {
+    return state;
+  }
+
+  function replaceState(nextRaw) {
+    state = normalizeState(nextRaw);
+    save(true);
+  }
+
+  function getDayRecord(dateKey) {
+    if (!state.dailyRecords[dateKey]) {
+      state.dailyRecords[dateKey] = {
+        subjectStudiedSec: {},
+        subjectPlannedMin: {},
+        todos: []
+      };
+    }
+    const rec = state.dailyRecords[dateKey];
+    if (!rec.subjectStudiedSec) rec.subjectStudiedSec = {};
+    if (!rec.subjectPlannedMin) rec.subjectPlannedMin = {};
+    if (!Array.isArray(rec.todos)) rec.todos = [];
+    return rec;
+  }
+
+  function getWeeklySlots(weekStartKey) {
+    if (!Array.isArray(state.weeklyPlans[weekStartKey])) {
+      state.weeklyPlans[weekStartKey] = Array.from({ length: 5 }, () => ({ text: '', done: false }));
+    }
+    while (state.weeklyPlans[weekStartKey].length < 5) {
+      state.weeklyPlans[weekStartKey].push({ text: '', done: false });
+    }
+    return state.weeklyPlans[weekStartKey];
+  }
+
+  /**
+   * Returns active subjects for a given track and stage (e.g. '1st' | '2nd' | 'arts' | 'sci' | 'med' | 'all').
+   */
+  function getSubjects(trackId, stage) {
+    const Tracks = window.ExamLog.Tracks;
+    const track = Tracks.getTrack(trackId);
+    const bucket = Tracks.resolveStage(trackId, stage);
+
+    const presets = (track.subjects[bucket] || [])
+      .filter((s) => !state.hiddenSubjectIds.includes(s.id))
+      .map((s) => ({
+        ...s,
+        name: state.renamedSubjects[s.id] || s.name,
+        isPreset: true
+      }));
+
+    const customBucket = (state.customSubjects[trackId] && state.customSubjects[trackId][bucket]) || [];
+    const customs = customBucket.map((s) => ({ ...s, isPreset: false }));
+
+    return [...presets, ...customs];
+  }
+
+  function getAllSubjectsForTrack(trackId) {
+    const Tracks = window.ExamLog.Tracks;
+    const track = Tracks.getTrack(trackId);
+    if (!track.hasStages) return getSubjects(trackId, 'all');
+    const all = [];
+    Tracks.getStages(trackId).forEach((st) => {
+      getSubjects(trackId, st.id).forEach((s) => {
+        all.push({ ...s, stage: st.id });
+      });
+    });
+    return all;
+  }
+
+  function findSubjectById(subjectId) {
+    const allTracks = window.ExamLog.Tracks.TRACK_ORDER;
+    for (const tId of allTracks) {
+      const list = getAllSubjectsForTrack(tId);
+      const found = list.find((s) => s.id === subjectId);
+      if (found) return { ...found, trackId: tId };
+    }
+    return null;
+  }
+
+  function addCustomSubject(trackId, stage, name, color) {
+    const bucket = window.ExamLog.Tracks.resolveStage(trackId, stage);
+    if (!state.customSubjects[trackId]) state.customSubjects[trackId] = {};
+    if (!Array.isArray(state.customSubjects[trackId][bucket])) {
+      state.customSubjects[trackId][bucket] = [];
+    }
+    const colors = window.ExamLog.Tracks.SUBJECT_COLORS;
+    const pickedColor = color || colors[state.customSubjects[trackId][bucket].length % colors.length];
+    const newSub = {
+      id: window.ExamLog.DateUtils.uid('sub'),
+      name: name.trim(),
+      color: pickedColor
+    };
+    state.customSubjects[trackId][bucket].push(newSub);
+    save(true);
+    return newSub;
+  }
+
+  function renameSubject(trackId, stage, subjectId, newName) {
+    const trimmed = newName.trim();
+    if (!trimmed) return;
+    const bucket = window.ExamLog.Tracks.resolveStage(trackId, stage);
+    const customList = (state.customSubjects[trackId] && state.customSubjects[trackId][bucket]) || [];
+    const customItem = customList.find((s) => s.id === subjectId);
+    if (customItem) {
+      customItem.name = trimmed;
+    } else {
+      state.renamedSubjects[subjectId] = trimmed;
+    }
+    save(true);
+  }
+
+  function deleteSubject(trackId, stage, subjectId) {
+    const bucket = window.ExamLog.Tracks.resolveStage(trackId, stage);
+    const customList = (state.customSubjects[trackId] && state.customSubjects[trackId][bucket]) || [];
+    const idx = customList.findIndex((s) => s.id === subjectId);
+    if (idx !== -1) {
+      customList.splice(idx, 1);
+    } else if (!state.hiddenSubjectIds.includes(subjectId)) {
+      state.hiddenSubjectIds.push(subjectId);
+    }
+    save(true);
+  }
+
+  function restorePresetSubjects(trackId) {
+    const track = window.ExamLog.Tracks.getTrack(trackId);
+    const presetIds = [];
+    Object.values(track.subjects).forEach((arr) => arr.forEach((s) => presetIds.push(s.id)));
+    state.hiddenSubjectIds = state.hiddenSubjectIds.filter((id) => !presetIds.includes(id));
+    presetIds.forEach((id) => delete state.renamedSubjects[id]);
+    save(true);
+  }
+
+  function addStudiedSeconds(dateKey, subjectId, seconds) {
+    const secs = Math.max(0, Math.floor(seconds));
+    if (secs <= 0) return;
+    const rec = getDayRecord(dateKey);
+    rec.subjectStudiedSec[subjectId] = (rec.subjectStudiedSec[subjectId] || 0) + secs;
+  }
+
+  function getTier() {
+    return (state.membership && state.membership.tier) || 'free';
+  }
+
+  function isPro() {
+    const t = getTier();
+    return t === 'annual' || t === 'lifetime';
+  }
+
+  function isLifetime() {
+    return getTier() === 'lifetime';
+  }
+
+  function setMembershipTier(tier) {
+    if (!['free', 'annual', 'lifetime'].includes(tier)) return;
+    state.membership = {
+      tier,
+      upgradedAt: tier === 'free' ? null : Date.now()
+    };
+    save(true);
+  }
+
+  function getActiveDday() {
+    if (!Array.isArray(state.ddays) || state.ddays.length === 0) return null;
+    return state.ddays.find((d) => d.id === state.activeDdayId) || state.ddays[0];
+  }
+
+  function addDday(title, targetDate) {
+    const cleanTitle = String(title || '').trim();
+    if (!cleanTitle || !targetDate) return null;
+    const item = {
+      id: window.ExamLog.DateUtils.uid('dday'),
+      title: cleanTitle,
+      targetDate
+    };
+    if (!Array.isArray(state.ddays)) state.ddays = [];
+    state.ddays.unshift(item);
+    state.activeDdayId = item.id;
+    save(true);
+    return item;
+  }
+
+  function selectDday(id) {
+    state.activeDdayId = id;
+    save(true);
+  }
+
+  function deleteDday(id) {
+    state.ddays = (state.ddays || []).filter((d) => d.id !== id);
+    if (state.activeDdayId === id) {
+      state.activeDdayId = state.ddays[0] ? state.ddays[0].id : null;
+    }
+    save(true);
+  }
+
+  function setAuthUser({ provider, email, name }) {
+    state.auth = {
+      signedIn: true,
+      provider: provider || 'google',
+      email,
+      name,
+      signedInAt: Date.now()
+    };
+    if (name && (!state.profile.nickname || state.profile.nickname === '열공수험생')) {
+      state.profile.nickname = name;
+    }
+    save(true);
+  }
+
+  function clearAuthUser() {
+    state.auth = {
+      signedIn: false,
+      provider: null,
+      email: '',
+      name: '',
+      signedInAt: null
+    };
+    save(true);
+  }
+
+  function setSubjectPlannedMin(dateKey, subjectId, minutes) {
+    const rec = getDayRecord(dateKey);
+    rec.subjectPlannedMin[subjectId] = Math.max(0, Math.min(24 * 60, Math.round(minutes)));
+    save(true);
+  }
+
+  // Focus Guard (타 앱 차단 원칙 & 허용 앱 화이트리스트)
+  function setFocusGuardEnabled(enabled) {
+    state.focusGuard.enabled = Boolean(enabled);
+    if (!state.focusGuard.enabled) {
+      state.focusGuard.activeAllowedAppId = null;
+    }
+    save(true);
+  }
+
+  function getEnabledAllowedApps() {
+    return (state.focusGuard.allowedApps || []).filter((a) => a.enabled);
+  }
+
+  function toggleAllowedApp(appId) {
+    const app = state.focusGuard.allowedApps.find((a) => a.id === appId);
+    if (!app) return;
+    app.enabled = !app.enabled;
+    if (!app.enabled && state.focusGuard.activeAllowedAppId === appId) {
+      state.focusGuard.activeAllowedAppId = null;
+    }
+    save(true);
+  }
+
+  function addAllowedApp(name, category) {
+    const trimmed = name.trim();
+    if (!trimmed) return null;
+    const item = {
+      id: window.ExamLog.DateUtils.uid('app'),
+      name: trimmed,
+      category: category || '공부도구',
+      enabled: true,
+      isPreset: false
+    };
+    state.focusGuard.allowedApps.unshift(item);
+    save(true);
+    return item;
+  }
+
+  function deleteAllowedApp(appId) {
+    state.focusGuard.allowedApps = state.focusGuard.allowedApps.filter((a) => a.id !== appId);
+    if (state.focusGuard.activeAllowedAppId === appId) {
+      state.focusGuard.activeAllowedAppId = null;
+    }
+    save(true);
+  }
+
+  function setActiveAllowedApp(appId) {
+    state.focusGuard.activeAllowedAppId = state.focusGuard.activeAllowedAppId === appId ? null : appId;
+    save(true);
+  }
+
+  function recordAwayLog(entry) {
+    state.focusGuard.awayLogs.unshift({
+      id: window.ExamLog.DateUtils.uid('away'),
+      ...entry,
+      at: Date.now()
+    });
+    if (state.focusGuard.awayLogs.length > 30) {
+      state.focusGuard.awayLogs.length = 30;
+    }
+    save(true);
+  }
+
+  /**
+   * Community service layer (abstracted for future backend swap)
+   */
+  const CommunityAPI = {
+    getPosts(trackId) {
+      const map = state.community.postsByTrack;
+      if (!Array.isArray(map[trackId])) map[trackId] = [];
+      return map[trackId];
+    },
+    addPost(trackId, { category, content, studyBadge }) {
+      const posts = this.getPosts(trackId);
+      const post = {
+        id: window.ExamLog.DateUtils.uid('post'),
+        author: state.profile.nickname || '수험생',
+        authorTier: getTier(),
+        category: category || 'free',
+        content: content.trim(),
+        studyBadge: studyBadge || '',
+        likes: 0,
+        likedByMe: false,
+        isMine: true,
+        createdAt: Date.now(),
+        comments: []
+      };
+      posts.unshift(post);
+      save(true);
+      return post;
+    },
+    deletePost(trackId, postId) {
+      const map = state.community.postsByTrack;
+      if (!Array.isArray(map[trackId])) return;
+      map[trackId] = map[trackId].filter((p) => p.id !== postId);
+      save(true);
+    },
+    toggleLike(trackId, postId) {
+      const post = this.getPosts(trackId).find((p) => p.id === postId);
+      if (!post) return;
+      post.likedByMe = !post.likedByMe;
+      post.likes = Math.max(0, (post.likes || 0) + (post.likedByMe ? 1 : -1));
+      save(true);
+    },
+    addComment(trackId, postId, text) {
+      const post = this.getPosts(trackId).find((p) => p.id === postId);
+      if (!post) return;
+      if (!Array.isArray(post.comments)) post.comments = [];
+      post.comments.push({
+        id: window.ExamLog.DateUtils.uid('cmt'),
+        author: state.profile.nickname || '수험생',
+        authorTier: getTier(),
+        text: text.trim(),
+        isMine: true,
+        createdAt: Date.now()
+      });
+      save(true);
+    },
+    deleteComment(trackId, postId, commentId) {
+      const post = this.getPosts(trackId).find((p) => p.id === postId);
+      if (!post || !Array.isArray(post.comments)) return;
+      post.comments = post.comments.filter((c) => c.id !== commentId);
+      save(true);
+    }
+  };
+
+  window.ExamLog.Store = {
+    getState,
+    save,
+    subscribe,
+    replaceState,
+    getDayRecord,
+    getWeeklySlots,
+    getSubjects,
+    getAllSubjectsForTrack,
+    findSubjectById,
+    addCustomSubject,
+    renameSubject,
+    deleteSubject,
+    restorePresetSubjects,
+    addStudiedSeconds,
+    setSubjectPlannedMin,
+    setAuthUser,
+    clearAuthUser,
+    getTier,
+    isPro,
+    isLifetime,
+    setMembershipTier,
+    getActiveDday,
+    addDday,
+    selectDday,
+    deleteDday,
+    setFocusGuardEnabled,
+    getEnabledAllowedApps,
+    toggleAllowedApp,
+    addAllowedApp,
+    deleteAllowedApp,
+    setActiveAllowedApp,
+    recordAwayLog,
+    CommunityAPI
+  };
+})();
