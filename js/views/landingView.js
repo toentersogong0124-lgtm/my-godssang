@@ -87,15 +87,15 @@
                 />
               </div>
 
-              <div id="googleAuthError" style="display:none; font-size:12px; color:#fda4af;"></div>
+              <div id="googleAuthError" style="display:none; font-size:12px; font-weight:600; color:var(--danger-text);"></div>
 
               <div style="font-size:11.5px; color:var(--text-muted); padding:9px 11px; border-radius:var(--radius-sm); background:var(--bg-elevated); border:1px solid var(--border);">
-                * 로컬 MVP 모드에서는 입력하신 Google 이메일을 브라우저에 안전하게 저장해 즉시 가입·로그인됩니다.
+                입력하신 Google 이메일과 학습 기록은 현재 기기 브라우저에 안전하게 자동 저장됩니다.
               </div>
             </div>
 
-            <div class="modal-footer" style="justify-content:space-between;">
-              <button type="button" class="btn btn-secondary btn-sm" id="quickDemoGoogleBtn">테스트 계정으로 체험</button>
+            <div class="modal-footer">
+              <button type="button" class="btn btn-secondary" id="cancelGoogleAuthBtn">취소</button>
               <button type="submit" class="btn btn-primary">가입 및 접속</button>
             </div>
           </form>
@@ -120,14 +120,12 @@
       authModal.classList.remove('open');
     });
 
-    authModal.addEventListener('click', (e) => {
-      if (e.target === authModal) authModal.classList.remove('open');
+    overlay.querySelector('#cancelGoogleAuthBtn').addEventListener('click', () => {
+      authModal.classList.remove('open');
     });
 
-    overlay.querySelector('#quickDemoGoogleBtn').addEventListener('click', () => {
-      emailInput.value = 'godsaeng.study@gmail.com';
-      if (!nameInput.value.trim()) nameInput.value = '갓생러';
-      overlay.querySelector('#googleAuthForm').requestSubmit();
+    authModal.addEventListener('click', (e) => {
+      if (e.target === authModal) authModal.classList.remove('open');
     });
 
     overlay.querySelector('#googleAuthForm').addEventListener('submit', (e) => {
