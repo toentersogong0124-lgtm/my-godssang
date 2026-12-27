@@ -56,21 +56,25 @@
     return a ? a.currentUser : null;
   }
 
-  function mapAuthError(err) {
+  function mapAuthError(err, providerLabel) {
     const code = err && err.code ? err.code : '';
+    const label = providerLabel || '소셜';
     if (code === 'auth/operation-not-allowed') {
-      return 'Firebase 콘솔 → Authentication → Sign-in method에서 Google 로그인을 활성화해 주세요.';
+      return `Firebase 콘솔 → Authentication → Sign-in method에서 '${label}' 로그인을 활성화해 주세요.`;
     }
     if (code === 'auth/unauthorized-domain') {
       return `Firebase 콘솔 → Authentication → Settings → 승인된 도메인에 "${location.hostname}"을 추가해 주세요.`;
     }
     if (code === 'auth/popup-closed-by-user' || code === 'auth/cancelled-popup-request') {
-      return 'Google 로그인 창이 닫혔습니다. 다시 눌러 진행해 주세요.';
+      return `${label} 로그인 창이 닫혔습니다. 다시 눌러 진행해 주세요.`;
     }
     if (code === 'auth/popup-blocked') {
       return '브라우저 팝업이 차단되었습니다. 팝업 허용 후 다시 시도해 주세요.';
     }
-    return `Google 로그인 오류: ${(err && err.message) || '다시 시도해 주세요.'}`;
+    if (code === 'auth/account-exists-with-different-credential') {
+      return '이미 다른 소셜 로그인(Google/Apple)으로 가입된 이메일입니다.';
+    }
+    return `${label} 로그인 오류: ${(err && err.message) || '다시 시도해 주세요.'}`;
   }
 
   async function signInWithGooglePopup() {
@@ -86,6 +90,7 @@
       return {
         ok: true,
         user: {
+          provider: 'google',
           uid: user.uid,
           email: user.email || '',
           name: user.displayName || (user.email ? user.email.split('@')[0] : '갓생러'),
@@ -93,7 +98,34 @@
         }
       };
     } catch (err) {
-      return { ok: false, error: mapAuthError(err), code: err && err.code };
+      return { ok: false, error: mapAuthError(err, 'Google'), code: err && err.code };
+    }
+  }
+
+  async function signInWithApplePopup() {
+    const a = getAuth();
+    if (!a) {
+      return { ok: false, error: 'Firebase SDK를 불러오지 못했습니다. 인터넷 연결을 확인해 주세요.' };
+    }
+    try {
+      const provider = new window.firebase.auth.OAuthProvider('apple.com');
+      provider.addScope('email');
+      provider.addScope('name');
+      provider.setCustomParameters({ locale: 'ko' });
+      const result = await a.signInWithPopup(provider);
+      const user = result.user;
+      return {
+        ok: true,
+        user: {
+          provider: 'apple',
+          uid: user.uid,
+          email: user.email || 'Apple 비공개 이메일',
+          name: user.displayName || (user.email ? user.email.split('@')[0] : '갓생러'),
+          photoURL: user.photoURL || ''
+        }
+      };
+    } catch (err) {
+      return { ok: false, error: mapAuthError(err, 'Apple'), code: err && err.code };
     }
   }
 
@@ -112,9 +144,12 @@
     if (!a) return () => {};
     return a.onAuthStateChanged((user) => {
       if (user) {
+        const pid = (user.providerData && user.providerData[0] && user.providerData[0].providerId) || '';
+        const provider = pid.includes('apple') ? 'apple' : 'google';
         callback({
+          provider,
           uid: user.uid,
-          email: user.email || '',
+          email: user.email || (provider === 'apple' ? 'Apple 비공개 이메일' : ''),
           name: user.displayName || (user.email ? user.email.split('@')[0] : '갓생러'),
           photoURL: user.photoURL || ''
         });
@@ -316,6 +351,7 @@
     isReady,
     getCurrentUser,
     signInWithGooglePopup,
+    signInWithApplePopup,
     signOut,
     onAuthStateChanged,
     subscribeCommunity,

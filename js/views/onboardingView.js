@@ -111,9 +111,9 @@
       ${state.auth && state.auth.signedIn ? `
         <div style="display:flex; align-items:center; justify-content:space-between; gap:10px; padding:11px 13px; border-radius:var(--radius-sm); background:var(--bg-elevated); border:1px solid var(--border); flex-wrap:wrap;">
           <div style="display:flex; align-items:center; gap:9px; min-width:0;">
-            ${window.ExamLog.LandingView.GOOGLE_G_SVG}
+            ${state.auth.provider === 'apple' ? window.ExamLog.LandingView.APPLE_SVG : window.ExamLog.LandingView.GOOGLE_G_SVG}
             <div style="min-width:0;">
-              <div style="font-size:12px; color:var(--text-muted);">연결된 Google 계정</div>
+              <div style="font-size:12px; color:var(--text-muted);">연결된 ${state.auth.provider === 'apple' ? 'Apple' : 'Google'} 계정</div>
               <div style="font-size:13.5px; font-weight:700; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;">${escapeHtml(state.auth.email)}</div>
             </div>
           </div>
