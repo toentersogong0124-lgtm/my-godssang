@@ -40,6 +40,12 @@
               <div class="track-option-desc">${escapeHtml(t.description)}</div>
             </button>
           `).join('')}
+          <button type="button" class="track-option-card" id="onboardingCreateCustomTrackBtn" style="border-style:dashed; border-color:var(--accent-border); background:var(--accent-soft);">
+            <div class="track-option-name" style="color:var(--accent);">
+              <span>+ 나만의 커리큘럼 만들기</span>
+            </div>
+            <div class="track-option-desc">세무사·공무원·수능 등 나만의 과목표 직접 생성</div>
+          </button>
         </div>
 
         <form class="onboarding-footer" id="onboardingForm">
@@ -63,6 +69,10 @@
     overlay.classList.add('open');
 
     overlay.querySelector('#onboardingTrackGrid').addEventListener('click', (e) => {
+      if (e.target.closest('#onboardingCreateCustomTrackBtn')) {
+        window.ExamLog.App.openCustomTrackModal();
+        return;
+      }
       const card = e.target.closest('[data-track-id]');
       if (!card) return;
       selectedTrackId = card.dataset.trackId;
@@ -121,18 +131,24 @@
 
       <div class="field-group">
         <div style="display:flex; align-items:center; justify-content:space-between; gap:8px; flex-wrap:wrap;">
-          <label class="field-label" style="margin:0;">트랙 변경 ${Store.isPro() ? '(멀티 트랙 자유 전환 가능)' : '(무료: 트랙 1개 기본 · 멀티 트랙은 패스 전용)'}</label>
-          ${!Store.isPro() ? '<button type="button" class="btn btn-secondary btn-sm" id="settingsUpgradeTrackBtn">패스 보기</button>' : ''}
+          <label class="field-label" style="margin:0;">트랙 &amp; 나만의 커리큘럼 ${Store.isPro() ? '(자유 전환 가능)' : '(무료: 1개 기본 · 나만의 커리큘럼 직접 생성 가능)'}</label>
+          <div style="display:flex; gap:6px;">
+            <button type="button" class="btn btn-primary btn-sm" id="settingsCreateCustomTrackBtn">+ 나만의 커리큘럼 만들기</button>
+            ${!Store.isPro() ? '<button type="button" class="btn btn-secondary btn-sm" id="settingsUpgradeTrackBtn">패스 보기</button>' : ''}
+          </div>
         </div>
         <div class="track-grid" id="settingsTrackGrid">
           ${Tracks.getTrackList().map((t) => `
-            <button type="button" class="track-option-card ${t.id === currentTrack.id ? 'selected' : ''}" data-set-track="${t.id}" style="padding:11px 12px;">
+            <div class="track-option-card ${t.id === currentTrack.id ? 'selected' : ''}" data-set-track="${t.id}" role="button" tabindex="0" style="padding:11px 12px; cursor:pointer;">
               <div class="track-option-name" style="font-size:13.5px;">
                 <span>${escapeHtml(t.name)}</span>
-                ${!Store.isPro() && t.id !== currentTrack.id ? '<span style="font-size:11px; color:var(--text-muted);">🔒</span>' : ''}
+                <div style="display:flex; align-items:center; gap:4px;">
+                  ${t.isCustomTrack ? `<span class="badge badge-indigo" style="font-size:10px;">직접생성</span><button type="button" class="btn btn-danger btn-sm" data-del-custom-track="${t.id}" style="padding:1px 6px; font-size:11px;" title="커리큘럼 삭제">×</button>` : ''}
+                  ${!t.isCustomTrack && !Store.isPro() && t.id !== currentTrack.id ? '<span style="font-size:11px; color:var(--text-muted);">🔒</span>' : ''}
+                </div>
               </div>
               <div class="track-option-desc" style="font-size:11.5px;">${escapeHtml(t.description)}</div>
-            </button>
+            </div>
           `).join('')}
         </div>
       </div>
@@ -196,6 +212,11 @@
       window.ExamLog.App.showToast('닉네임을 변경했습니다.');
     });
 
+    body.querySelector('#settingsCreateCustomTrackBtn').addEventListener('click', () => {
+      document.getElementById('settingsModal').classList.remove('open');
+      window.ExamLog.App.openCustomTrackModal();
+    });
+
     const upgradeTrackBtn = body.querySelector('#settingsUpgradeTrackBtn');
     if (upgradeTrackBtn) {
       upgradeTrackBtn.addEventListener('click', () => {
@@ -205,12 +226,23 @@
     }
 
     body.querySelector('#settingsTrackGrid').addEventListener('click', (e) => {
+      const delCustomBtn = e.target.closest('[data-del-custom-track]');
+      if (delCustomBtn) {
+        e.stopPropagation();
+        if (!confirm('직접 만든 커리큘럼을 삭제할까요?')) return;
+        Store.deleteCustomTrack(delCustomBtn.dataset.delCustomTrack);
+        renderSettingsModal();
+        window.ExamLog.App.showToast('커리큘럼을 삭제했습니다.');
+        return;
+      }
+
       const btn = e.target.closest('[data-set-track]');
       if (!btn) return;
       const nextTrack = btn.dataset.setTrack;
       if (nextTrack === state.profile.trackId) return;
 
-      if (!Store.isPro()) {
+      const targetObj = Tracks.getTrack(nextTrack);
+      if (!Store.isPro() && !targetObj.isCustomTrack) {
         document.getElementById('settingsModal').classList.remove('open');
         window.ExamLog.App.openPricingModal();
         window.ExamLog.App.showToast('멀티 트랙 전환은 연간/평생 패스에서 지원됩니다.');
@@ -225,7 +257,7 @@
       state.profile.activeExamStage = Tracks.resolveStage(nextTrack, null);
       Store.save(true);
       renderSettingsModal();
-      window.ExamLog.App.showToast(`${Tracks.getTrack(nextTrack).name} 트랙으로 변경되었습니다.`);
+      window.ExamLog.App.showToast(`${targetObj.name} 트랙으로 변경되었습니다.`);
     });
 
     const stageTabs = body.querySelector('#settingsStageTabs');

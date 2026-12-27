@@ -217,8 +217,22 @@
     'univ'
   ];
 
+  function getCustomTrackList() {
+    if (window.ExamLog && window.ExamLog.Store && typeof window.ExamLog.Store.getCustomTracks === 'function') {
+      return window.ExamLog.Store.getCustomTracks();
+    }
+    return [];
+  }
+
   function getTrack(trackId) {
-    return TRACKS[trackId] || TRACKS.cpa;
+    if (TRACKS[trackId]) return TRACKS[trackId];
+    const custom = getCustomTrackList().find((t) => t.id === trackId);
+    return custom || TRACKS.cpa;
+  }
+
+  function hasTrack(trackId) {
+    if (TRACKS[trackId]) return true;
+    return getCustomTrackList().some((t) => t.id === trackId);
   }
 
   function getStages(trackId) {
@@ -239,10 +253,11 @@
     TRACK_ORDER,
     SUBJECT_COLORS,
     getTrack,
+    hasTrack,
     getStages,
     resolveStage,
     getTrackList() {
-      return TRACK_ORDER.map((id) => TRACKS[id]);
+      return [...TRACK_ORDER.map((id) => TRACKS[id]), ...getCustomTrackList()];
     }
   };
 })();

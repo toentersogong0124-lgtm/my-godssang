@@ -129,7 +129,8 @@
           `}
         </div>
 
-        <div style="display:flex; align-items:center; gap:8px;">
+        <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
+          <button type="button" class="btn btn-secondary btn-sm" id="timerCreateCurriculumBtn">+ 나만의 커리큘럼</button>
           <button type="button" class="btn btn-secondary btn-sm" id="timerManageSubjectsBtn">${track.noFixedSubjects ? '+ 선택 과목 추가' : '+ 과목 추가 / 편집'}</button>
         </div>
       </div>
@@ -218,6 +219,13 @@
         if (!btn) return;
         state.profile.activeExamStage = btn.dataset.stage;
         Store.save(true);
+      });
+    }
+
+    const createCurBtn = container.querySelector('#timerCreateCurriculumBtn');
+    if (createCurBtn) {
+      createCurBtn.addEventListener('click', () => {
+        window.ExamLog.App.openCustomTrackModal();
       });
     }
 

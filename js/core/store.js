@@ -61,6 +61,8 @@
       // Per-track user subject overrides & custom subjects
       // customSubjects[trackId] = { '1st': [...], '2nd': [...] } or { all: [...] }
       customSubjects: {},
+      // User-created custom curricula (tracks)
+      customTracks: [],
       // Hidden preset subject IDs (for users who delete a preset subject)
       hiddenSubjectIds: [],
       // Renamed preset subject titles { [subjectId]: newName }
@@ -105,6 +107,7 @@
       activeDdayId: raw.activeDdayId || (Array.isArray(raw.ddays) && raw.ddays[0] ? raw.ddays[0].id : base.activeDdayId),
       profile: { ...base.profile, ...(raw.profile || {}) },
       customSubjects: raw.customSubjects || {},
+      customTracks: Array.isArray(raw.customTracks) ? raw.customTracks : [],
       hiddenSubjectIds: Array.isArray(raw.hiddenSubjectIds) ? raw.hiddenSubjectIds : [],
       renamedSubjects: raw.renamedSubjects || {},
       focusGuard: {
@@ -134,8 +137,10 @@
       merged.profile.trackId = 'transfer';
     }
 
-    // Ensure trackId is valid
-    if (!window.ExamLog.Tracks.TRACKS[merged.profile.trackId]) {
+    // Ensure trackId is valid (built-in or user custom track)
+    const isBuiltIn = Boolean(window.ExamLog.Tracks.TRACKS[merged.profile.trackId]);
+    const isCustom = merged.customTracks.some((t) => t.id === merged.profile.trackId);
+    if (!isBuiltIn && !isCustom) {
       merged.profile.trackId = 'cpa';
     }
     return merged;
@@ -260,12 +265,99 @@
     return all;
   }
 
+  function getCustomTracks() {
+    return Array.isArray(state.customTracks) ? state.customTracks : [];
+  }
+
+  function createCustomTrack({ name, description, stageNames, subjectNames }) {
+    const cleanName = String(name || '').trim();
+    if (!cleanName) return null;
+    const DateUtils = window.ExamLog.DateUtils;
+    const colors = ['#e11d48', '#0284c7', '#059669', '#d97706', '#7c3aed', '#111318', '#0d9488', '#db2777'];
+
+    const parsedStages = String(stageNames || '')
+      .split(',')
+      .map((s) => s.trim())
+      .filter(Boolean)
+      .slice(0, 5);
+
+    const parsedSubjects = String(subjectNames || '')
+      .split(',')
+      .map((s) => s.trim())
+      .filter(Boolean)
+      .slice(0, 15);
+
+    const trackId = DateUtils.uid('ctrack');
+    const hasStages = parsedStages.length > 0;
+    const stages = hasStages
+      ? parsedStages.map((label, idx) => ({ id: `st_${idx}`, label, shortLabel: label.slice(0, 8) }))
+      : [];
+
+    const subjects = {};
+    if (hasStages) {
+      stages.forEach((st, stIdx) => {
+        subjects[st.id] = stIdx === 0
+          ? (parsedSubjects.length > 0
+              ? parsedSubjects.map((subName, idx) => ({
+                  id: `${trackId}_${st.id}_${idx}`,
+                  name: subName,
+                  color: colors[idx % colors.length]
+                }))
+              : [{ id: `${trackId}_${st.id}_0`, name: `${cleanName} 기본 공부`, color: '#e11d48' }])
+          : [{ id: `${trackId}_${st.id}_0`, name: `${st.label} 공부`, color: colors[(stIdx + 1) % colors.length] }];
+      });
+    } else {
+      subjects.all = parsedSubjects.length > 0
+        ? parsedSubjects.map((subName, idx) => ({
+            id: `${trackId}_sub_${idx}`,
+            name: subName,
+            color: colors[idx % colors.length]
+          }))
+        : [{ id: `${trackId}_sub_0`, name: `${cleanName} 집중 공부`, color: '#e11d48' }];
+    }
+
+    const newTrack = {
+      id: trackId,
+      name: cleanName,
+      shortName: cleanName.slice(0, 8),
+      hasStages,
+      stages,
+      badgeLabel: '내 커리큘럼',
+      isCustomTrack: true,
+      description: String(description || '').trim() || (parsedSubjects.length > 0 ? parsedSubjects.slice(0, 4).join(' · ') : '직접 만든 나만의 커리큘럼'),
+      subjects
+    };
+
+    if (!Array.isArray(state.customTracks)) state.customTracks = [];
+    state.customTracks.push(newTrack);
+
+    if (state.activeTimer) {
+      window.ExamLog.TimerEngine.stop();
+    }
+    state.profile.trackId = trackId;
+    state.profile.activeExamStage = hasStages ? stages[0].id : 'all';
+    state.profile.onboarded = true;
+    save(true);
+    return newTrack;
+  }
+
+  function deleteCustomTrack(trackId) {
+    if (!Array.isArray(state.customTracks)) return;
+    state.customTracks = state.customTracks.filter((t) => t.id !== trackId);
+    if (state.profile.trackId === trackId) {
+      if (state.activeTimer) window.ExamLog.TimerEngine.stop();
+      state.profile.trackId = 'cpa';
+      state.profile.activeExamStage = '1st';
+    }
+    save(true);
+  }
+
   function findSubjectById(subjectId) {
-    const allTracks = window.ExamLog.Tracks.TRACK_ORDER;
-    for (const tId of allTracks) {
-      const list = getAllSubjectsForTrack(tId);
+    const allTracks = window.ExamLog.Tracks.getTrackList();
+    for (const track of allTracks) {
+      const list = getAllSubjectsForTrack(track.id);
       const found = list.find((s) => s.id === subjectId);
-      if (found) return { ...found, trackId: tId };
+      if (found) return { ...found, trackId: track.id };
     }
     return null;
   }
@@ -552,6 +644,9 @@
     getWeeklyTimetable,
     getSubjects,
     getAllSubjectsForTrack,
+    getCustomTracks,
+    createCustomTrack,
+    deleteCustomTrack,
     findSubjectById,
     addCustomSubject,
     renameSubject,

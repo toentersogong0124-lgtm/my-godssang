@@ -317,6 +317,15 @@
     openModal('ddayModal');
   }
 
+  function openCustomTrackModal() {
+    document.getElementById('ctNameInput').value = '';
+    document.getElementById('ctSubjectsInput').value = '';
+    document.getElementById('ctStagesInput').value = '';
+    document.getElementById('ctDescInput').value = '';
+    openModal('customTrackModal');
+    setTimeout(() => document.getElementById('ctNameInput').focus(), 40);
+  }
+
   let ttSelectedColor = 'crimson';
   let ttSelectedDays = new Set([0]);
 
@@ -573,6 +582,24 @@
     document.getElementById('headerTrackBtn').addEventListener('click', openSettingsModal);
     document.getElementById('openSettingsBtn').addEventListener('click', openSettingsModal);
 
+    // Custom curriculum creator form
+    document.getElementById('customTrackForm').addEventListener('submit', (e) => {
+      e.preventDefault();
+      const name = document.getElementById('ctNameInput').value.trim();
+      if (!name) return;
+      const created = window.ExamLog.Store.createCustomTrack({
+        name,
+        subjectNames: document.getElementById('ctSubjectsInput').value,
+        stageNames: document.getElementById('ctStagesInput').value,
+        description: document.getElementById('ctDescInput').value
+      });
+      if (created) {
+        closeModal('customTrackModal');
+        document.getElementById('onboardingOverlay').classList.remove('open');
+        showToast(`'${created.name}' 나만의 커리큘럼이 생성되었습니다!`);
+      }
+    });
+
     // Quick plan edit modal
     document.getElementById('planQuickPresets').addEventListener('click', (e) => {
       const btn = e.target.closest('[data-mins]');
@@ -760,6 +787,7 @@
       openAllowedAppsModal,
       openPricingModal,
       openDdayModal,
+      openCustomTrackModal,
       openTimetableModal,
       openPlanEditModal
     };

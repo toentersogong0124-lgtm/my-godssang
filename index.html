@@ -159,6 +159,47 @@
     </div>
   </div>
 
+  <!-- CUSTOM CURRICULUM CREATOR MODAL -->
+  <div class="modal-backdrop" id="customTrackModal" role="dialog" aria-modal="true" aria-labelledby="customTrackModalTitle">
+    <div class="modal-card">
+      <div class="modal-header">
+        <h2 class="modal-title" id="customTrackModalTitle">나만의 커리큘럼 만들기</h2>
+        <button class="icon-btn" data-close-modal="customTrackModal" type="button" aria-label="닫기">×</button>
+      </div>
+      <form id="customTrackForm">
+        <div class="modal-body">
+          <p style="font-size:12.5px; color:var(--text-secondary); line-height:1.5;">
+            기본 제공 트랙 외에 내가 준비하는 시험·자격증·프로젝트 커리큘럼을 직접 만들어 타이머·플래너·랭킹·커뮤니티를 바로 사용할 수 있습니다.
+          </p>
+
+          <div class="field-group">
+            <label class="field-label" for="ctNameInput">커리큘럼 이름 *</label>
+            <input type="text" class="input" id="ctNameInput" placeholder="예: 세무사, 변호사시험, 9급 공무원, 수능 정시" maxlength="24" required />
+          </div>
+
+          <div class="field-group">
+            <label class="field-label" for="ctSubjectsInput">공부 과목 목록 (쉼표로 구분)</label>
+            <input type="text" class="input" id="ctSubjectsInput" placeholder="예: 재정학, 세법학개론, 회계학개론, 상법" maxlength="180" />
+          </div>
+
+          <div class="field-group">
+            <label class="field-label" for="ctStagesInput">세부 분류 탭 (선택 · 쉼표로 구분, 비우면 단일 보드)</label>
+            <input type="text" class="input" id="ctStagesInput" placeholder="예: 1차 시험, 2차 시험 (또는 개념, 기출, 모의고사)" maxlength="80" />
+          </div>
+
+          <div class="field-group">
+            <label class="field-label" for="ctDescInput">한 줄 설명 (선택)</label>
+            <input type="text" class="input" id="ctDescInput" placeholder="예: 2027 동차 합격 목표 커리큘럼" maxlength="70" />
+          </div>
+        </div>
+        <div class="modal-footer">
+          <button type="button" class="btn btn-secondary" data-close-modal="customTrackModal">취소</button>
+          <button type="submit" class="btn btn-primary">커리큘럼 생성 &amp; 시작</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
   <!-- 24H TIMETABLE BLOCK MODAL (EVERYTIME STYLE) -->
   <div class="modal-backdrop" id="timetableModal" role="dialog" aria-modal="true" aria-labelledby="timetableModalTitle">
     <div class="modal-card">
