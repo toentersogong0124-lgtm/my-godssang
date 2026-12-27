@@ -27,19 +27,19 @@
       hasStages: true,
       stages: PRO_STAGES,
       badgeLabel: '1·2차',
-      description: '1차 5과목 · 2차 실무/이론/법규 3과목',
+      description: '1차 5과목 · 2차 실무/이론/보상법규 3과목',
       subjects: {
         '1st': [
-          { id: 'app_1_civil', name: '민법', color: '#6366f1' },
-          { id: 'app_1_econ', name: '경제학원론', color: '#38bdf8' },
-          { id: 'app_1_real', name: '부동산학원론', color: '#a855f7' },
-          { id: 'app_1_law', name: '감정평가관계법규', color: '#f59e0b' },
-          { id: 'app_1_acc', name: '회계학', color: '#10b981' }
+          { id: 'app_1_civil', name: '민법 (총칙·물권)', color: '#e11d48' },
+          { id: 'app_1_econ', name: '경제학원론', color: '#0284c7' },
+          { id: 'app_1_real', name: '부동산학원론', color: '#7c3aed' },
+          { id: 'app_1_law', name: '감정평가관계법규', color: '#d97706' },
+          { id: 'app_1_acc', name: '회계학', color: '#059669' }
         ],
         '2nd': [
-          { id: 'app_2_prac', name: '감정평가실무', color: '#6366f1' },
-          { id: 'app_2_theo', name: '감정평가이론', color: '#38bdf8' },
-          { id: 'app_2_law', name: '감정평가 및 보상법규', color: '#a855f7' }
+          { id: 'app_2_prac', name: '감정평가실무', color: '#e11d48' },
+          { id: 'app_2_theo', name: '감정평가이론', color: '#0284c7' },
+          { id: 'app_2_law', name: '감정평가 및 보상법규', color: '#7c3aed' }
         ]
       }
     },
@@ -50,21 +50,22 @@
       hasStages: true,
       stages: PRO_STAGES,
       badgeLabel: '1·2차',
-      description: '1차 5과목 · 2차 세법/재무/감사/원가/재무회계',
+      description: '1차 5과목 · 2차 6과목 (재무회계Ⅰ·Ⅱ 개편 반영)',
       subjects: {
         '1st': [
-          { id: 'cpa_1_biz', name: '경영학', color: '#6366f1' },
-          { id: 'cpa_1_econ', name: '경제원론', color: '#38bdf8' },
-          { id: 'cpa_1_law', name: '기업법', color: '#a855f7' },
-          { id: 'cpa_1_tax', name: '세법개론', color: '#f59e0b' },
-          { id: 'cpa_1_acc', name: '회계학', color: '#10b981' }
+          { id: 'cpa_1_biz', name: '경영학', color: '#e11d48' },
+          { id: 'cpa_1_econ', name: '경제원론', color: '#0284c7' },
+          { id: 'cpa_1_law', name: '기업법', color: '#7c3aed' },
+          { id: 'cpa_1_tax', name: '세법개론', color: '#d97706' },
+          { id: 'cpa_1_acc', name: '회계학', color: '#059669' }
         ],
         '2nd': [
-          { id: 'cpa_2_tax', name: '세법', color: '#f59e0b' },
-          { id: 'cpa_2_fin', name: '재무관리', color: '#38bdf8' },
-          { id: 'cpa_2_aud', name: '회계감사', color: '#a855f7' },
-          { id: 'cpa_2_cost', name: '원가관리회계', color: '#10b981' },
-          { id: 'cpa_2_facc', name: '재무회계', color: '#6366f1' }
+          { id: 'cpa_2_tax', name: '세법', color: '#d97706' },
+          { id: 'cpa_2_fin', name: '재무관리', color: '#0284c7' },
+          { id: 'cpa_2_aud', name: '회계감사', color: '#7c3aed' },
+          { id: 'cpa_2_cost', name: '원가관리회계', color: '#059669' },
+          { id: 'cpa_2_facc1', name: '재무회계Ⅰ (중급)', color: '#e11d48' },
+          { id: 'cpa_2_facc2', name: '재무회계Ⅱ (고급)', color: '#111318' }
         ]
       }
     },
@@ -78,17 +79,17 @@
       description: '1차 5과목 · 2차 노동/인사/행쟁/선택 4과목',
       subjects: {
         '1st': [
-          { id: 'lab_1_lab1', name: '노동법(1)', color: '#6366f1' },
-          { id: 'lab_1_lab2', name: '노동법(2)', color: '#818cf8' },
-          { id: 'lab_1_civil', name: '민법', color: '#38bdf8' },
-          { id: 'lab_1_ins', name: '사회보험법', color: '#10b981' },
-          { id: 'lab_1_opt', name: '선택과목', color: '#f59e0b' }
+          { id: 'lab_1_lab1', name: '노동법(1)', color: '#e11d48' },
+          { id: 'lab_1_lab2', name: '노동법(2)', color: '#be123c' },
+          { id: 'lab_1_civil', name: '민법', color: '#0284c7' },
+          { id: 'lab_1_ins', name: '사회보험법', color: '#059669' },
+          { id: 'lab_1_opt', name: '선택과목 (경제/경영)', color: '#d97706' }
         ],
         '2nd': [
-          { id: 'lab_2_lab', name: '노동법', color: '#6366f1' },
-          { id: 'lab_2_hr', name: '인사노무관리론', color: '#38bdf8' },
-          { id: 'lab_2_adm', name: '행정쟁송법', color: '#a855f7' },
-          { id: 'lab_2_opt', name: '선택과목', color: '#f59e0b' }
+          { id: 'lab_2_lab', name: '노동법', color: '#e11d48' },
+          { id: 'lab_2_hr', name: '인사노무관리론', color: '#0284c7' },
+          { id: 'lab_2_adm', name: '행정쟁송법', color: '#7c3aed' },
+          { id: 'lab_2_opt', name: '선택과목 (경조/노경/민소)', color: '#d97706' }
         ]
       }
     },
@@ -99,20 +100,20 @@
       hasStages: true,
       stages: PRO_STAGES,
       badgeLabel: '1·2차',
-      description: '1차 4과목 · 2차 계리/수리/모형/금융공학 5과목',
+      description: '1차 4과목 · 2차 계리/수리/연금/모형/금융공학 5과목',
       subjects: {
         '1st': [
-          { id: 'act_1_law', name: '보험계약법·관계법령', color: '#6366f1' },
-          { id: 'act_1_econ', name: '경제학원론', color: '#38bdf8' },
-          { id: 'act_1_math', name: '보험수학', color: '#a855f7' },
-          { id: 'act_1_acc', name: '회계원리', color: '#10b981' }
+          { id: 'act_1_law', name: '보험계약법·업법·퇴직급여법', color: '#e11d48' },
+          { id: 'act_1_econ', name: '경제학원론', color: '#0284c7' },
+          { id: 'act_1_math', name: '보험수학', color: '#7c3aed' },
+          { id: 'act_1_acc', name: '회계원리', color: '#059669' }
         ],
         '2nd': [
-          { id: 'act_2_risk', name: '계리리스크관리', color: '#6366f1' },
-          { id: 'act_2_ins', name: '보험수리학', color: '#38bdf8' },
-          { id: 'act_2_pen', name: '연금수리학', color: '#a855f7' },
-          { id: 'act_2_mod', name: '계리모형론', color: '#10b981' },
-          { id: 'act_2_fin', name: '재무관리 및 금융공학', color: '#f59e0b' }
+          { id: 'act_2_risk', name: '계리리스크관리', color: '#e11d48' },
+          { id: 'act_2_ins', name: '보험수리학', color: '#0284c7' },
+          { id: 'act_2_pen', name: '연금수리학', color: '#7c3aed' },
+          { id: 'act_2_mod', name: '계리모형론', color: '#059669' },
+          { id: 'act_2_fin', name: '재무관리 및 금융공학', color: '#d97706' }
         ]
       }
     },
@@ -123,18 +124,18 @@
       hasStages: true,
       stages: PRO_STAGES,
       badgeLabel: '1·2차',
-      description: '1차 산재법/민법/자연과학 · 2차 4과목',
+      description: '1차 산재법/민법/자연과학 · 2차 특허/상표/민소/선택',
       subjects: {
         '1st': [
-          { id: 'pat_1_ip', name: '산업재산권법', color: '#6366f1' },
-          { id: 'pat_1_civil', name: '민법개론', color: '#38bdf8' },
-          { id: 'pat_1_sci', name: '자연과학개론', color: '#10b981' }
+          { id: 'pat_1_ip', name: '산업재산권법', color: '#e11d48' },
+          { id: 'pat_1_civil', name: '민법개론', color: '#0284c7' },
+          { id: 'pat_1_sci', name: '자연과학개론', color: '#059669' }
         ],
         '2nd': [
-          { id: 'pat_2_pat', name: '특허법', color: '#6366f1' },
-          { id: 'pat_2_tm', name: '상표법', color: '#38bdf8' },
-          { id: 'pat_2_civp', name: '민사소송법', color: '#a855f7' },
-          { id: 'pat_2_opt', name: '선택과목', color: '#f59e0b' }
+          { id: 'pat_2_pat', name: '특허법 (실용신안 포함)', color: '#e11d48' },
+          { id: 'pat_2_tm', name: '상표법 (디자인 포함)', color: '#0284c7' },
+          { id: 'pat_2_civp', name: '민사소송법', color: '#7c3aed' },
+          { id: 'pat_2_opt', name: '선택과목 (19과목 중 택1)', color: '#d97706' }
         ]
       }
     },

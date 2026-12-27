@@ -3,11 +3,14 @@
 
   window.ExamLog = window.ExamLog || {};
 
+  const HOUR_PX = 44;
+  const MON_TO_SUN = ['월', '화', '수', '목', '금', '토', '일'];
+
   let activeSubTab = 'daily'; // 'monthly' | 'weekly' | 'daily'
   let dailyDateKey = null;
   let weeklyStartKey = null;
   let monthlyYear = null;
-  let monthlyMonth = null; // 0-indexed
+  let monthlyMonth = null;
   let selectedCalendarKey = null;
 
   function ensureInitialized() {
@@ -23,6 +26,25 @@
     if (!selectedCalendarKey) selectedCalendarKey = today;
   }
 
+  function minsToHHMM(mins) {
+    const clamped = Math.max(0, Math.min(1440, mins));
+    const h = Math.floor(clamped / 60);
+    const m = clamped % 60;
+    return `${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}`;
+  }
+
+  function getMonIndexFromDateKey(dateKey) {
+    // JS getDay(): 0=Sun..6=Sat -> 0=Mon..6=Sun
+    const dow = window.ExamLog.DateUtils.parseDateKey(dateKey).getDay();
+    return dow === 0 ? 6 : dow - 1;
+  }
+
+  function clampPct(val) {
+    const n = Math.round(Number(val));
+    if (Number.isNaN(n)) return 0;
+    return Math.max(0, Math.min(100, n));
+  }
+
   function render(container) {
     ensureInitialized();
 
@@ -30,7 +52,7 @@
       <div class="planner-top">
         <div>
           <h1 class="section-title">플래너</h1>
-          <p class="section-subtitle">월간 흐름부터 주간 핵심 목표, 오늘의 과목별 공부시간까지 한 곳에서 관리하세요.</p>
+          <p class="section-subtitle">계획 달성률(%) 체크부터 에브리타임 스타일 24시간 시간표까지 자유롭게 관리하세요.</p>
         </div>
 
         <div class="seg-control" id="plannerSubTabs" role="tablist">
@@ -65,6 +87,7 @@
     const { escapeHtml } = DateUtils;
 
     const state = Store.getState();
+    const settings = state.plannerSettings;
     const track = Tracks.getTrack(state.profile.trackId);
     const stages = Tracks.getStages(track.id);
     const stage = Tracks.resolveStage(track.id, state.profile.activeExamStage);
@@ -73,6 +96,10 @@
     const isToday = dailyDateKey === DateUtils.todayKey();
 
     const doneTodos = rec.todos.filter((t) => t.done).length;
+    const avgPct = rec.todos.length > 0
+      ? Math.round(rec.todos.reduce((sum, t) => sum + clampPct(t.percent), 0) / rec.todos.length)
+      : 0;
+
     const totalPlannedMin = Store.getAllSubjectsForTrack(track.id)
       .reduce((sum, s) => sum + (rec.subjectPlannedMin[s.id] || 0), 0);
 
@@ -89,6 +116,11 @@
     const daysLeft = Math.max(1, Math.round((DateUtils.parseDateKey(defaultTargetDate) - DateUtils.parseDateKey(DateUtils.todayKey())) / 86400000));
     const dailyRecommendedUnits = Math.ceil(((extras.totalUnits || 600) * (extras.targetCycles || 3)) / daysLeft);
 
+    const startHour = settings.timetableRange === 'day' ? 6 : 0;
+    const totalHours = 24 - startHour;
+    const dailyBlocks = rec.timetableBlocks || [];
+    const totalTTMin = dailyBlocks.reduce((sum, b) => sum + Math.max(0, b.endMin - b.startMin), 0);
+
     bodyEl.innerHTML = `
       <div class="section-head" style="margin-bottom:14px;">
         <div class="date-nav-bar">
@@ -97,8 +129,14 @@
           <button type="button" class="icon-btn" id="dailyNextBtn" aria-label="다음 날짜">›</button>
           ${!isToday ? '<button type="button" class="btn btn-secondary btn-sm" id="dailyTodayBtn">오늘</button>' : '<span class="badge badge-indigo">TODAY</span>'}
         </div>
-        <div style="font-size:13px; color:var(--text-secondary);">
-          오늘 총 계획 <strong class="mono" style="color:var(--text-primary);">${DateUtils.formatHMFromMin(totalPlannedMin)}</strong>
+
+        <div style="display:flex; align-items:center; gap:10px; flex-wrap:wrap;">
+          <span style="font-size:13px; color:var(--text-secondary);">
+            계획 달성률 <strong class="mono" id="dailyAvgPctBadge" style="color:var(--accent);">${avgPct}%</strong>
+          </span>
+          <button type="button" class="btn ${settings.showDailyTimetable ? 'btn-primary' : 'btn-secondary'} btn-sm" id="toggleDailyTTBtn">
+            📅 일간 24시간 시간표 ${settings.showDailyTimetable ? 'ON' : 'OFF'}
+          </button>
         </div>
       </div>
 
@@ -126,10 +164,10 @@
       `}
 
       <div class="daily-grid">
-        <!-- LEFT: DAILY TODO CHECKLIST -->
+        <!-- LEFT: DAILY PLANS WITH % & CHECK -->
         <section class="card planner-card">
           <div class="planner-card-head">
-            <h2 class="planner-card-title">오늘의 할 일</h2>
+            <h2 class="planner-card-title">오늘의 계획 체크리스트</h2>
             <div style="display:flex; align-items:center; gap:6px;">
               ${yesterdayUndone.length > 0 ? (Store.isPro()
                 ? `<button type="button" class="btn btn-secondary btn-sm" id="carryoverTodosBtn">어제 미완료 ${yesterdayUndone.length}개 이월</button>`
@@ -139,30 +177,54 @@
           </div>
 
           <form class="todo-form" id="dailyTodoForm">
-            <input type="text" class="input" id="dailyTodoInput" placeholder="오늘 끝낼 할 일을 입력하고 Enter..." maxlength="100" autocomplete="off" required />
+            <input type="text" class="input" id="dailyTodoInput" placeholder="오늘의 계획을 입력하고 Enter..." maxlength="100" autocomplete="off" required />
             <button type="submit" class="btn btn-primary">추가</button>
           </form>
+
+          ${rec.todos.length > 0 ? `
+            <div class="plan-table-head">
+              <span>계획 내용</span>
+              <span>달성률</span>
+              <span>지킴</span>
+              <span></span>
+            </div>
+          ` : ''}
 
           <div class="todo-list" id="dailyTodoList">
             ${rec.todos.length === 0 ? `
               <div class="empty-state" style="padding:28px 12px;">
-                <strong>등록된 할 일이 없습니다</strong>
-                오늘 꼭 끝낼 공부 항목을 적어보세요.
+                <strong>등록된 계획이 없습니다</strong>
+                오늘 실천할 계획을 적고, 옆 칸에서 달성률(%)과 지켰는지 체크해 보세요.
               </div>
-            ` : rec.todos.map((todo) => `
-              <div class="todo-item ${todo.done ? 'done' : ''}" data-todo-id="${todo.id}">
-                <button type="button" class="todo-check" data-todo-toggle="${todo.id}" aria-label="완료 토글">${todo.done ? '✓' : ''}</button>
-                <span class="todo-text">${escapeHtml(todo.text)}</span>
-                <button type="button" class="btn btn-secondary btn-sm" data-todo-del="${todo.id}" aria-label="삭제" style="padding:3px 8px;">×</button>
-              </div>
-            `).join('')}
+            ` : rec.todos.map((todo) => {
+              const pct = clampPct(todo.percent);
+              return `
+                <div class="todo-item ${todo.done ? 'done' : ''}" data-todo-id="${todo.id}">
+                  <span class="todo-text">${escapeHtml(todo.text)}</span>
+                  <div class="pct-input-wrap" title="이 계획의 달성률(%) 입력">
+                    <input type="number" class="pct-input mono" data-todo-pct="${todo.id}" min="0" max="100" step="5" value="${pct}" aria-label="달성률 퍼센트" />
+                    <span class="pct-suffix">%</span>
+                  </div>
+                  <div class="check-cell">
+                    <button type="button" class="todo-check" data-todo-toggle="${todo.id}" aria-label="지킴 여부 체크">${todo.done ? '✓' : ''}</button>
+                  </div>
+                  <button type="button" class="btn btn-secondary btn-sm" data-todo-del="${todo.id}" aria-label="삭제" style="padding:3px 7px;">×</button>
+                  <div class="plan-row-bar">
+                    <div class="plan-row-bar-fill ${pct >= 100 ? 'full' : ''}" data-todo-bar="${todo.id}" style="width:${pct}%;"></div>
+                  </div>
+                </div>
+              `;
+            }).join('')}
           </div>
         </section>
 
         <!-- RIGHT: SUBJECT PLANNED STUDY TIME -->
         <section class="card planner-card">
           <div class="planner-card-head">
-            <h2 class="planner-card-title">과목별 목표 공부시간</h2>
+            <div>
+              <h2 class="planner-card-title">과목별 목표 공부시간</h2>
+              <div style="font-size:12px; color:var(--text-muted); margin-top:2px;">오늘 총 목표 <strong class="mono">${DateUtils.formatHMFromMin(totalPlannedMin)}</strong></div>
+            </div>
             ${stages.length > 0 ? `
               <div class="seg-control" id="dailyStageToggle" style="padding:2px;">
                 ${stages.map((st) => `
@@ -203,13 +265,59 @@
           </p>
         </section>
       </div>
+
+      ${settings.showDailyTimetable ? `
+        <section class="card tt-section" aria-label="일간 24시간 시간표">
+          <div class="tt-toolbar">
+            <div>
+              <h2 class="planner-card-title">일간 24시간 시간별 계획표 (에브리타임 스타일)</h2>
+              <p class="section-subtitle">빈 시간 칸을 클릭해 일정을 추가하거나 블록을 눌러 수정·완료 체크하세요. (총 배정 <strong class="mono">${(totalTTMin / 60).toFixed(1)}시간</strong>)</p>
+            </div>
+            <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
+              <div class="seg-control" id="dailyTTRangeCtrl" style="padding:2px;">
+                <button type="button" class="seg-btn ${settings.timetableRange === '24h' ? 'active' : ''}" data-tt-range="24h" style="padding:4px 10px; font-size:12px;">전체 24시</button>
+                <button type="button" class="seg-btn ${settings.timetableRange === 'day' ? 'active' : ''}" data-tt-range="day" style="padding:4px 10px; font-size:12px;">06~24시</button>
+              </div>
+              <button type="button" class="btn btn-secondary btn-sm" id="copyFromWeeklyTTBtn">주간 시간표 불러오기</button>
+              <button type="button" class="btn btn-primary btn-sm" id="addDailyTTBlockBtn">+ 블록 추가</button>
+            </div>
+          </div>
+
+          <div class="tt-scroll-wrap">
+            <div class="tt-grid-daily">
+              <div class="tt-corner">시간</div>
+              <div class="tt-day-head ${isToday ? 'is-today' : ''}">${DateUtils.formatDateDisplay(dailyDateKey)}</div>
+
+              <div class="tt-gutter">
+                ${Array.from({ length: totalHours }, (_, i) => {
+                  const h = startHour + i;
+                  return `<div class="tt-hour-label mono">${String(h).padStart(2, '0')}:00</div>`;
+                }).join('')}
+              </div>
+
+              <div class="tt-col" id="dailyTTCol">
+                ${Array.from({ length: totalHours }, (_, i) => {
+                  const h = startHour + i;
+                  return `<div class="tt-cell" data-daily-tt-hour="${h}" title="${String(h).padStart(2, '0')}:00 블록 추가"></div>`;
+                }).join('')}
+                <div class="tt-blocks-layer">
+                  ${renderTimetableBlocksHtml(dailyBlocks, startHour)}
+                </div>
+              </div>
+            </div>
+          </div>
+        </section>
+      ` : ''}
     `;
 
-    // Date nav events
+    // Bind daily events
+    bodyEl.querySelector('#toggleDailyTTBtn').addEventListener('click', () => {
+      settings.showDailyTimetable = !settings.showDailyTimetable;
+      Store.save(true);
+    });
+
     const pricingBtn = bodyEl.querySelector('#plannerOpenPricingBtn');
-    if (pricingBtn) {
-      pricingBtn.addEventListener('click', () => window.ExamLog.App.openPricingModal());
-    }
+    if (pricingBtn) pricingBtn.addEventListener('click', () => window.ExamLog.App.openPricingModal());
 
     const lockedCarryBtn = bodyEl.querySelector('#lockedCarryoverBtn');
     if (lockedCarryBtn) {
@@ -223,7 +331,7 @@
     if (carryBtn) {
       carryBtn.addEventListener('click', () => {
         yesterdayUndone.forEach((t) => {
-          rec.todos.push({ id: DateUtils.uid('todo'), text: t.text, done: false });
+          rec.todos.push({ id: DateUtils.uid('todo'), text: t.text, done: false, percent: t.percent || 0 });
         });
         yesterdayRec.todos = yesterdayRec.todos.filter((t) => t.done);
         Store.save(true);
@@ -270,17 +378,19 @@
       const input = bodyEl.querySelector('#dailyTodoInput');
       const text = input.value.trim();
       if (!text) return;
-      rec.todos.push({ id: DateUtils.uid('todo'), text, done: false });
+      rec.todos.push({ id: DateUtils.uid('todo'), text, done: false, percent: 0 });
       Store.save(true);
     });
 
-    // Todo toggle/delete
-    bodyEl.querySelector('#dailyTodoList').addEventListener('click', (e) => {
+    // Todo toggle / delete / percentage
+    const todoListEl = bodyEl.querySelector('#dailyTodoList');
+    todoListEl.addEventListener('click', (e) => {
       const toggleBtn = e.target.closest('[data-todo-toggle]');
       if (toggleBtn) {
         const todo = rec.todos.find((t) => t.id === toggleBtn.dataset.todoToggle);
         if (todo) {
           todo.done = !todo.done;
+          todo.percent = todo.done ? 100 : (todo.percent === 100 ? 0 : todo.percent);
           Store.save(true);
         }
         return;
@@ -290,6 +400,38 @@
         rec.todos = rec.todos.filter((t) => t.id !== delBtn.dataset.todoDel);
         Store.save(true);
       }
+    });
+
+    todoListEl.addEventListener('input', (e) => {
+      const pctEl = e.target.closest('[data-todo-pct]');
+      if (!pctEl) return;
+      const todo = rec.todos.find((t) => t.id === pctEl.dataset.todoPct);
+      if (!todo) return;
+      const pct = clampPct(pctEl.value);
+      todo.percent = pct;
+      todo.done = pct >= 100;
+      Store.save(false);
+
+      const bar = todoListEl.querySelector(`[data-todo-bar="${todo.id}"]`);
+      if (bar) {
+        bar.style.width = `${pct}%`;
+        bar.classList.toggle('full', pct >= 100);
+      }
+      const row = todoListEl.querySelector(`[data-todo-id="${todo.id}"]`);
+      if (row) {
+        row.classList.toggle('done', todo.done);
+        const chk = row.querySelector(`[data-todo-toggle="${todo.id}"]`);
+        if (chk) chk.textContent = todo.done ? '✓' : '';
+      }
+      const avgBadge = bodyEl.querySelector('#dailyAvgPctBadge');
+      if (avgBadge && rec.todos.length > 0) {
+        const nextAvg = Math.round(rec.todos.reduce((s, t) => s + clampPct(t.percent), 0) / rec.todos.length);
+        avgBadge.textContent = `${nextAvg}%`;
+      }
+    });
+
+    todoListEl.addEventListener('change', (e) => {
+      if (e.target.closest('[data-todo-pct]')) Store.save(true);
     });
 
     // Stage toggle
@@ -303,7 +445,7 @@
       });
     }
 
-    // Subject plan stepper & direct modal
+    // Subject plan stepper & modal
     bodyEl.querySelector('#dailySubjectPlanList').addEventListener('click', (e) => {
       const stepBtn = e.target.closest('[data-step-sub]');
       if (stepBtn) {
@@ -318,19 +460,98 @@
         window.ExamLog.App.openPlanEditModal(modalBtn.dataset.openPlanModal, dailyDateKey);
       }
     });
+
+    // Daily 24h Timetable events
+    if (settings.showDailyTimetable) {
+      bodyEl.querySelector('#dailyTTRangeCtrl').addEventListener('click', (e) => {
+        const btn = e.target.closest('[data-tt-range]');
+        if (!btn) return;
+        settings.timetableRange = btn.dataset.ttRange;
+        Store.save(true);
+      });
+
+      bodyEl.querySelector('#addDailyTTBlockBtn').addEventListener('click', () => {
+        window.ExamLog.App.openTimetableModal({
+          scope: 'daily',
+          targetKey: dailyDateKey,
+          startMin: 9 * 60,
+          endMin: 11 * 60
+        });
+      });
+
+      bodyEl.querySelector('#copyFromWeeklyTTBtn').addEventListener('click', () => {
+        const wKey = DateUtils.getWeekStartKey(dailyDateKey);
+        const dayIdx = getMonIndexFromDateKey(dailyDateKey);
+        const wBlocks = Store.getWeeklyTimetable(wKey).filter((b) => b.dayIndex === dayIdx);
+        if (wBlocks.length === 0) {
+          window.ExamLog.App.showToast(`이번 주 주간 시간표의 ${MON_TO_SUN[dayIdx]}요일에 등록된 블록이 없습니다.`);
+          return;
+        }
+        wBlocks.forEach((wb) => {
+          rec.timetableBlocks.push({
+            id: DateUtils.uid('dtt'),
+            title: wb.title,
+            startMin: wb.startMin,
+            endMin: wb.endMin,
+            color: wb.color,
+            memo: wb.memo || '',
+            done: false
+          });
+        });
+        Store.save(true);
+        window.ExamLog.App.showToast(`주간 시간표(${MON_TO_SUN[dayIdx]}요일)에서 ${wBlocks.length}개 블록을 불러왔습니다.`);
+      });
+
+      bodyEl.querySelector('#dailyTTCol').addEventListener('click', (e) => {
+        const blockEl = e.target.closest('[data-tt-block-id]');
+        if (blockEl) {
+          const blk = dailyBlocks.find((b) => b.id === blockEl.dataset.ttBlockId);
+          if (blk) {
+            window.ExamLog.App.openTimetableModal({
+              scope: 'daily',
+              targetKey: dailyDateKey,
+              block: blk
+            });
+          }
+          return;
+        }
+        const cell = e.target.closest('[data-daily-tt-hour]');
+        if (cell) {
+          const h = Number(cell.dataset.dailyTtHour);
+          window.ExamLog.App.openTimetableModal({
+            scope: 'daily',
+            targetKey: dailyDateKey,
+            startMin: h * 60,
+            endMin: Math.min(24 * 60, (h + 1) * 60)
+          });
+        }
+      });
+    }
   }
 
-  // ================= WEEKLY PLANNER (5 CLEAN SLOTS) =================
+  // ================= WEEKLY PLANNER (5 SLOTS WITH % & CHECK + 7x24H EVERYTIME TIMETABLE) =================
   function renderWeekly(bodyEl, rootContainer) {
     const Store = window.ExamLog.Store;
     const DateUtils = window.ExamLog.DateUtils;
     const { escapeHtml } = DateUtils;
 
+    const state = Store.getState();
+    const settings = state.plannerSettings;
     const slots = Store.getWeeklySlots(weeklyStartKey);
     const currentWeekKey = DateUtils.getWeekStartKey(DateUtils.todayKey());
     const isThisWeek = weeklyStartKey === currentWeekKey;
-    const filledCount = slots.filter((s) => s.text.trim().length > 0).length;
-    const doneCount = slots.filter((s) => s.done && s.text.trim().length > 0).length;
+    const filledSlots = slots.filter((s) => s.text.trim().length > 0);
+    const doneCount = filledSlots.filter((s) => s.done).length;
+    const avgPct = filledSlots.length > 0
+      ? Math.round(filledSlots.reduce((sum, s) => sum + clampPct(s.percent), 0) / filledSlots.length)
+      : 0;
+
+    const weekKeys = DateUtils.getWeekKeys(weeklyStartKey);
+    const todayStr = DateUtils.todayKey();
+    const weeklyBlocks = Store.getWeeklyTimetable(weeklyStartKey);
+    const totalWeeklyTTMin = weeklyBlocks.reduce((sum, b) => sum + Math.max(0, b.endMin - b.startMin), 0);
+    const startHour = settings.timetableRange === 'day' ? 6 : 0;
+    const totalHours = 24 - startHour;
 
     bodyEl.innerHTML = `
       <div class="section-head" style="margin-bottom:14px;">
@@ -340,35 +561,120 @@
           <button type="button" class="icon-btn" id="weeklyNextBtn" aria-label="다음 주">›</button>
           ${!isThisWeek ? '<button type="button" class="btn btn-secondary btn-sm" id="weeklyNowBtn">이번 주</button>' : '<span class="badge badge-indigo">THIS WEEK</span>'}
         </div>
-        <span class="badge badge-slate mono">완료 ${doneCount} / ${filledCount || 5}</span>
+
+        <div style="display:flex; align-items:center; gap:10px; flex-wrap:wrap;">
+          <span style="font-size:13px; color:var(--text-secondary);">
+            주간 달성률 <strong class="mono" id="weeklyAvgPctBadge" style="color:var(--accent);">${avgPct}%</strong>
+            <span class="badge badge-slate mono" style="margin-left:4px;">${doneCount}/${filledSlots.length || 5}</span>
+          </span>
+          <button type="button" class="btn ${settings.showWeeklyTimetable ? 'btn-primary' : 'btn-secondary'} btn-sm" id="toggleWeeklyTTBtn">
+            📅 주간 24시간 시간표 ${settings.showWeeklyTimetable ? 'ON' : 'OFF'}
+          </button>
+        </div>
       </div>
 
       <section class="card weekly-card">
         <div class="planner-card-head">
           <div>
-            <h2 class="planner-card-title">이번 주 큰 목표 5가지</h2>
-            <p class="section-subtitle">복잡한 시간표 대신, 이번 주에 반드시 끝낼 핵심 목표 5칸에만 집중해 보세요.</p>
+            <h2 class="planner-card-title">이번 주 핵심 목표 5칸</h2>
+            <p class="section-subtitle">목표를 적고 옆 칸에 달성률(%)과 지켰는지 체크해 보세요.</p>
           </div>
         </div>
 
         <div class="weekly-slots" id="weeklySlotsList">
-          ${slots.map((slot, idx) => `
-            <div class="weekly-slot ${slot.done ? 'done' : ''}" data-slot-idx="${idx}">
-              <span class="weekly-slot-num mono">0${idx + 1}</span>
-              <button type="button" class="todo-check" data-slot-toggle="${idx}" aria-label="목표 ${idx + 1} 완료 토글">${slot.done ? '✓' : ''}</button>
-              <input
-                type="text"
-                class="weekly-slot-input"
-                data-slot-input="${idx}"
-                value="${escapeHtml(slot.text)}"
-                placeholder="핵심 목표 ${idx + 1} 입력..."
-                maxlength="120"
-              />
-            </div>
-          `).join('')}
+          <div class="weekly-slot-head">
+            <span>#</span>
+            <span>계획 내용</span>
+            <span>달성률</span>
+            <span>지킴</span>
+          </div>
+          ${slots.map((slot, idx) => {
+            const pct = clampPct(slot.percent);
+            return `
+              <div class="weekly-slot ${slot.done ? 'done' : ''}" data-slot-idx="${idx}">
+                <span class="weekly-slot-num mono">0${idx + 1}</span>
+                <input
+                  type="text"
+                  class="weekly-slot-input"
+                  data-slot-input="${idx}"
+                  value="${escapeHtml(slot.text)}"
+                  placeholder="핵심 목표 ${idx + 1} 입력..."
+                  maxlength="120"
+                />
+                <div class="pct-input-wrap" title="달성률(%) 입력">
+                  <input type="number" class="pct-input mono" data-slot-pct="${idx}" min="0" max="100" step="5" value="${pct}" aria-label="목표 ${idx + 1} 달성률" />
+                  <span class="pct-suffix">%</span>
+                </div>
+                <div class="check-cell">
+                  <button type="button" class="todo-check" data-slot-toggle="${idx}" aria-label="목표 ${idx + 1} 지킴 체크">${slot.done ? '✓' : ''}</button>
+                </div>
+                <div class="plan-row-bar">
+                  <div class="plan-row-bar-fill ${pct >= 100 ? 'full' : ''}" data-slot-bar="${idx}" style="width:${pct}%;"></div>
+                </div>
+              </div>
+            `;
+          }).join('')}
         </div>
       </section>
+
+      ${settings.showWeeklyTimetable ? `
+        <section class="card tt-section" aria-label="주간 24시간 시간표">
+          <div class="tt-toolbar">
+            <div>
+              <h2 class="planner-card-title">주간 24시간 시간표 (에브리타임 스타일)</h2>
+              <p class="section-subtitle">원하는 요일·시간 칸을 클릭해 24시간 루틴을 채워보세요. (주간 총 배정 <strong class="mono">${(totalWeeklyTTMin / 60).toFixed(1)}시간</strong>)</p>
+            </div>
+            <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
+              <div class="seg-control" id="weeklyTTRangeCtrl" style="padding:2px;">
+                <button type="button" class="seg-btn ${settings.timetableRange === '24h' ? 'active' : ''}" data-tt-range="24h" style="padding:4px 10px; font-size:12px;">전체 24시</button>
+                <button type="button" class="seg-btn ${settings.timetableRange === 'day' ? 'active' : ''}" data-tt-range="day" style="padding:4px 10px; font-size:12px;">06~24시</button>
+              </div>
+              <button type="button" class="btn btn-secondary btn-sm" id="copyPrevWeekTTBtn">지난주 시간표 복사</button>
+              <button type="button" class="btn btn-primary btn-sm" id="addWeeklyTTBlockBtn">+ 블록 추가</button>
+            </div>
+          </div>
+
+          <div class="tt-scroll-wrap">
+            <div class="tt-grid-weekly" id="weeklyTTGrid">
+              <div class="tt-corner">시간</div>
+              ${weekKeys.map((dk, idx) => `
+                <div class="tt-day-head ${dk === todayStr ? 'is-today' : ''}">
+                  ${MON_TO_SUN[idx]} <span class="mono" style="font-size:11px; font-weight:600; opacity:0.75; margin-left:4px;">${dk.slice(5).replace('-', '.')}</span>
+                </div>
+              `).join('')}
+
+              <div class="tt-gutter">
+                ${Array.from({ length: totalHours }, (_, i) => {
+                  const h = startHour + i;
+                  return `<div class="tt-hour-label mono">${String(h).padStart(2, '0')}:00</div>`;
+                }).join('')}
+              </div>
+
+              ${Array.from({ length: 7 }, (_, dayIdx) => {
+                const dayBlocks = weeklyBlocks.filter((b) => b.dayIndex === dayIdx);
+                return `
+                  <div class="tt-col" data-weekly-day-col="${dayIdx}">
+                    ${Array.from({ length: totalHours }, (_, i) => {
+                      const h = startHour + i;
+                      return `<div class="tt-cell" data-weekly-day="${dayIdx}" data-weekly-hour="${h}" title="${MON_TO_SUN[dayIdx]} ${String(h).padStart(2, '0')}:00 추가"></div>`;
+                    }).join('')}
+                    <div class="tt-blocks-layer">
+                      ${renderTimetableBlocksHtml(dayBlocks, startHour)}
+                    </div>
+                  </div>
+                `;
+              }).join('')}
+            </div>
+          </div>
+        </section>
+      ` : ''}
     `;
+
+    // Bind weekly events
+    bodyEl.querySelector('#toggleWeeklyTTBtn').addEventListener('click', () => {
+      settings.showWeeklyTimetable = !settings.showWeeklyTimetable;
+      Store.save(true);
+    });
 
     bodyEl.querySelector('#weeklyPrevBtn').addEventListener('click', () => {
       weeklyStartKey = DateUtils.addDays(weeklyStartKey, -7);
@@ -392,16 +698,142 @@
       if (!toggleBtn) return;
       const idx = Number(toggleBtn.dataset.slotToggle);
       slots[idx].done = !slots[idx].done;
+      slots[idx].percent = slots[idx].done ? 100 : (slots[idx].percent === 100 ? 0 : slots[idx].percent);
       Store.save(true);
     });
 
     listEl.addEventListener('input', (e) => {
-      const input = e.target.closest('[data-slot-input]');
-      if (!input) return;
-      const idx = Number(input.dataset.slotInput);
-      slots[idx].text = input.value;
-      Store.save(false); // Save silently while typing so focus is preserved
+      const textInput = e.target.closest('[data-slot-input]');
+      if (textInput) {
+        const idx = Number(textInput.dataset.slotInput);
+        slots[idx].text = textInput.value;
+        Store.save(false);
+        return;
+      }
+
+      const pctInput = e.target.closest('[data-slot-pct]');
+      if (pctInput) {
+        const idx = Number(pctInput.dataset.slotPct);
+        const pct = clampPct(pctInput.value);
+        slots[idx].percent = pct;
+        slots[idx].done = pct >= 100;
+        Store.save(false);
+
+        const bar = listEl.querySelector(`[data-slot-bar="${idx}"]`);
+        if (bar) {
+          bar.style.width = `${pct}%`;
+          bar.classList.toggle('full', pct >= 100);
+        }
+        const row = listEl.querySelector(`[data-slot-idx="${idx}"]`);
+        if (row) {
+          row.classList.toggle('done', slots[idx].done);
+          const chk = row.querySelector(`[data-slot-toggle="${idx}"]`);
+          if (chk) chk.textContent = slots[idx].done ? '✓' : '';
+        }
+        const avgBadge = bodyEl.querySelector('#weeklyAvgPctBadge');
+        const filled = slots.filter((s) => s.text.trim().length > 0);
+        if (avgBadge) {
+          const avg = filled.length > 0
+            ? Math.round(filled.reduce((sum, s) => sum + clampPct(s.percent), 0) / filled.length)
+            : 0;
+          avgBadge.textContent = `${avg}%`;
+        }
+      }
     });
+
+    listEl.addEventListener('change', (e) => {
+      if (e.target.closest('[data-slot-pct]')) Store.save(true);
+    });
+
+    // Weekly 24h timetable events
+    if (settings.showWeeklyTimetable) {
+      bodyEl.querySelector('#weeklyTTRangeCtrl').addEventListener('click', (e) => {
+        const btn = e.target.closest('[data-tt-range]');
+        if (!btn) return;
+        settings.timetableRange = btn.dataset.ttRange;
+        Store.save(true);
+      });
+
+      bodyEl.querySelector('#addWeeklyTTBlockBtn').addEventListener('click', () => {
+        window.ExamLog.App.openTimetableModal({
+          scope: 'weekly',
+          targetKey: weeklyStartKey,
+          dayIndex: 0,
+          startMin: 9 * 60,
+          endMin: 11 * 60
+        });
+      });
+
+      bodyEl.querySelector('#copyPrevWeekTTBtn').addEventListener('click', () => {
+        const prevKey = DateUtils.addDays(weeklyStartKey, -7);
+        const prevBlocks = Store.getWeeklyTimetable(prevKey);
+        if (prevBlocks.length === 0) {
+          window.ExamLog.App.showToast('지난주에 등록된 시간표 블록이 없습니다.');
+          return;
+        }
+        const curBlocks = Store.getWeeklyTimetable(weeklyStartKey);
+        prevBlocks.forEach((pb) => {
+          curBlocks.push({ ...pb, id: DateUtils.uid('wtt') });
+        });
+        Store.save(true);
+        window.ExamLog.App.showToast(`지난주 시간표 ${prevBlocks.length}개 블록을 복사했습니다.`);
+      });
+
+      bodyEl.querySelector('#weeklyTTGrid').addEventListener('click', (e) => {
+        const blockEl = e.target.closest('[data-tt-block-id]');
+        if (blockEl) {
+          const blk = weeklyBlocks.find((b) => b.id === blockEl.dataset.ttBlockId);
+          if (blk) {
+            window.ExamLog.App.openTimetableModal({
+              scope: 'weekly',
+              targetKey: weeklyStartKey,
+              block: blk
+            });
+          }
+          return;
+        }
+        const cell = e.target.closest('[data-weekly-day]');
+        if (cell) {
+          const dayIdx = Number(cell.dataset.weeklyDay);
+          const h = Number(cell.dataset.weeklyHour);
+          window.ExamLog.App.openTimetableModal({
+            scope: 'weekly',
+            targetKey: weeklyStartKey,
+            dayIndex: dayIdx,
+            startMin: h * 60,
+            endMin: Math.min(24 * 60, (h + 1) * 60)
+          });
+        }
+      });
+    }
+  }
+
+  function renderTimetableBlocksHtml(blocks, startHour) {
+    const { escapeHtml } = window.ExamLog.DateUtils;
+    const minOrigin = startHour * 60;
+    const maxMin = 24 * 60;
+
+    return blocks
+      .filter((b) => b.endMin > minOrigin && b.startMin < maxMin)
+      .map((b) => {
+        const s = Math.max(minOrigin, b.startMin);
+        const e = Math.min(maxMin, b.endMin);
+        const top = ((s - minOrigin) / 60) * HOUR_PX;
+        const height = Math.max(22, ((e - s) / 60) * HOUR_PX - 2);
+        const colorKey = b.color || 'crimson';
+        return `
+          <div
+            class="tt-block c-${colorKey} ${b.done ? 'is-done' : ''}"
+            data-tt-block-id="${b.id}"
+            style="top:${top}px; height:${height}px;"
+            title="${escapeHtml(b.title)} (${minsToHHMM(b.startMin)}~${minsToHHMM(b.endMin)})"
+          >
+            <div class="tt-block-title">${b.done ? '✓ ' : ''}${escapeHtml(b.title)}</div>
+            ${height >= 36 ? `<div class="tt-block-time mono">${minsToHHMM(b.startMin)}–${minsToHHMM(b.endMin)}</div>` : ''}
+            ${height >= 54 && b.memo ? `<div class="tt-block-memo">${escapeHtml(b.memo)}</div>` : ''}
+          </div>
+        `;
+      }).join('');
   }
 
   // ================= MONTHLY PLANNER =================
@@ -414,7 +846,7 @@
     const state = Store.getState();
     const today = DateUtils.todayKey();
     const firstDay = new Date(monthlyYear, monthlyMonth, 1);
-    const startDow = firstDay.getDay(); // 0=Sun
+    const startDow = firstDay.getDay();
     const daysInMonth = new Date(monthlyYear, monthlyMonth + 1, 0).getDate();
     const totalCells = Math.ceil((startDow + daysInMonth) / 7) * 7;
 
@@ -537,7 +969,6 @@
       if (val.trim()) state.monthlyMemos[selectedCalendarKey] = val;
       else delete state.monthlyMemos[selectedCalendarKey];
       Store.save(false);
-      // Update calendar preview cell live without re-rendering textarea
       const cellPreview = bodyEl.querySelector(`[data-cal-key="${selectedCalendarKey}"] .cal-memo-preview`);
       if (cellPreview) cellPreview.textContent = val;
     });

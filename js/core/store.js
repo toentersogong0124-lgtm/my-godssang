@@ -38,6 +38,12 @@
         targetCycles: 3,
         totalUnits: 600
       },
+      plannerSettings: {
+        showDailyTimetable: true,
+        showWeeklyTimetable: true,
+        timetableRange: '24h' // '24h' (00~24) | 'day' (06~24)
+      },
+      weeklyTimetables: {}, // { [weekStartKey]: [{ id, dayIndex(0=Mon..6=Sun), title, startMin, endMin, color, memo }] }
       ddays: [
         {
           id: 'dday_default',
@@ -93,6 +99,8 @@
       auth: { ...base.auth, ...(raw.auth || {}) },
       membership: { ...base.membership, ...(raw.membership || {}) },
       plannerExtras: { ...base.plannerExtras, ...(raw.plannerExtras || {}) },
+      plannerSettings: { ...base.plannerSettings, ...(raw.plannerSettings || {}) },
+      weeklyTimetables: raw.weeklyTimetables || {},
       ddays: (Array.isArray(raw.ddays) && raw.ddays.length > 0) ? raw.ddays : base.ddays,
       activeDdayId: raw.activeDdayId || (Array.isArray(raw.ddays) && raw.ddays[0] ? raw.ddays[0].id : base.activeDdayId),
       profile: { ...base.profile, ...(raw.profile || {}) },
@@ -177,24 +185,44 @@
       state.dailyRecords[dateKey] = {
         subjectStudiedSec: {},
         subjectPlannedMin: {},
-        todos: []
+        todos: [],
+        timetableBlocks: []
       };
     }
     const rec = state.dailyRecords[dateKey];
     if (!rec.subjectStudiedSec) rec.subjectStudiedSec = {};
     if (!rec.subjectPlannedMin) rec.subjectPlannedMin = {};
     if (!Array.isArray(rec.todos)) rec.todos = [];
+    if (!Array.isArray(rec.timetableBlocks)) rec.timetableBlocks = [];
+    rec.todos.forEach((t) => {
+      if (typeof t.percent !== 'number') {
+        t.percent = t.done ? 100 : 0;
+      }
+    });
     return rec;
   }
 
   function getWeeklySlots(weekStartKey) {
     if (!Array.isArray(state.weeklyPlans[weekStartKey])) {
-      state.weeklyPlans[weekStartKey] = Array.from({ length: 5 }, () => ({ text: '', done: false }));
+      state.weeklyPlans[weekStartKey] = Array.from({ length: 5 }, () => ({ text: '', done: false, percent: 0 }));
     }
     while (state.weeklyPlans[weekStartKey].length < 5) {
-      state.weeklyPlans[weekStartKey].push({ text: '', done: false });
+      state.weeklyPlans[weekStartKey].push({ text: '', done: false, percent: 0 });
     }
+    state.weeklyPlans[weekStartKey].forEach((s) => {
+      if (typeof s.percent !== 'number') {
+        s.percent = s.done ? 100 : 0;
+      }
+    });
     return state.weeklyPlans[weekStartKey];
+  }
+
+  function getWeeklyTimetable(weekStartKey) {
+    if (!state.weeklyTimetables) state.weeklyTimetables = {};
+    if (!Array.isArray(state.weeklyTimetables[weekStartKey])) {
+      state.weeklyTimetables[weekStartKey] = [];
+    }
+    return state.weeklyTimetables[weekStartKey];
   }
 
   /**
@@ -521,6 +549,7 @@
     replaceState,
     getDayRecord,
     getWeeklySlots,
+    getWeeklyTimetable,
     getSubjects,
     getAllSubjectsForTrack,
     findSubjectById,

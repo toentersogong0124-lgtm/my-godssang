@@ -1185,49 +1185,132 @@
   gap: 8px;
 }
 
+.plan-table-head {
+  display: grid;
+  grid-template-columns: 1fr 84px 44px 32px;
+  gap: 8px;
+  padding: 0 12px 4px;
+  font-size: 11.5px;
+  font-weight: 700;
+  color: var(--text-muted);
+  text-align: center;
+}
+
+.plan-table-head span:first-child {
+  text-align: left;
+}
+
 .todo-item {
-  display: flex;
+  position: relative;
+  display: grid;
+  grid-template-columns: 1fr 84px 44px 32px;
   align-items: center;
-  gap: 10px;
-  padding: 10px 12px;
+  gap: 8px;
+  padding: 10px 12px 13px;
   border-radius: var(--radius-sm);
   background: var(--bg-base);
   border: 1px solid var(--border);
+  overflow: hidden;
 }
 
 .todo-item.done {
-  opacity: 0.6;
+  background: var(--success-soft);
+  border-color: #a7f3d0;
+}
+
+.plan-row-bar {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 3px;
+  background: var(--bg-elevated);
+}
+
+.plan-row-bar-fill {
+  height: 100%;
+  background: var(--accent);
+  transition: width 0.2s ease;
+}
+
+.plan-row-bar-fill.full {
+  background: var(--success);
+}
+
+.pct-input-wrap {
+  display: inline-flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 2px;
+  background: var(--bg-surface);
+  border: 1px solid var(--border-strong);
+  border-radius: 7px;
+  padding: 3px 6px;
+}
+
+.pct-input-wrap:focus-within {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 2px var(--accent-soft);
+}
+
+.pct-input {
+  width: 40px;
+  border: none;
+  outline: none;
+  background: transparent;
+  text-align: right;
+  font-size: 12.5px;
+  font-weight: 700;
+  color: var(--text-primary);
+}
+
+.pct-suffix {
+  font-size: 11px;
+  font-weight: 700;
+  color: var(--text-muted);
+}
+
+.check-cell {
+  display: flex;
+  justify-content: center;
 }
 
 .todo-check {
-  width: 20px;
-  height: 20px;
+  width: 22px;
+  height: 22px;
   border-radius: 6px;
   border: 1.5px solid var(--border-strong);
   background: var(--bg-surface);
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  font-size: 12px;
+  font-size: 12.5px;
+  font-weight: 800;
   flex-shrink: 0;
   transition: all 0.15s;
 }
 
-.todo-item.done .todo-check {
-  background: var(--accent);
+.todo-check:hover {
   border-color: var(--accent);
+}
+
+.todo-item.done .todo-check,
+.weekly-slot.done .todo-check {
+  background: var(--success);
+  border-color: var(--success);
   color: #ffffff;
 }
 
 .todo-text {
-  flex: 1;
   font-size: 13.5px;
+  font-weight: 500;
+  color: var(--text-primary);
   word-break: break-word;
 }
 
 .todo-item.done .todo-text {
   text-decoration: line-through;
-  color: var(--text-muted);
+  color: var(--text-secondary);
 }
 
 .subject-plan-list {
@@ -1298,28 +1381,45 @@
   color: var(--text-primary);
 }
 
-/* Weekly Planner (5 Clean Slots) */
+/* Weekly Planner (5 Clean Slots with % & Check) */
 .weekly-card {
   padding: 22px;
-  max-width: 780px;
 }
 
 .weekly-slots {
   display: flex;
   flex-direction: column;
   gap: 10px;
-  margin-top: 14px;
+  margin-top: 12px;
+}
+
+.weekly-slot-head {
+  display: grid;
+  grid-template-columns: 28px 1fr 86px 48px;
+  gap: 10px;
+  padding: 0 14px 4px;
+  font-size: 11.5px;
+  font-weight: 700;
+  color: var(--text-muted);
+  text-align: center;
+}
+
+.weekly-slot-head span:nth-child(2) {
+  text-align: left;
 }
 
 .weekly-slot {
-  display: flex;
+  position: relative;
+  display: grid;
+  grid-template-columns: 28px 1fr 86px 48px;
   align-items: center;
-  gap: 12px;
-  padding: 10px 14px;
+  gap: 10px;
+  padding: 10px 14px 13px;
   border-radius: var(--radius-md);
   background: var(--bg-base);
   border: 1px solid var(--border);
   transition: border-color 0.15s;
+  overflow: hidden;
 }
 
 .weekly-slot:focus-within {
@@ -1328,31 +1428,242 @@
 }
 
 .weekly-slot.done {
-  opacity: 0.62;
+  background: var(--success-soft);
+  border-color: #a7f3d0;
 }
 
 .weekly-slot-num {
   font-size: 12px;
-  font-weight: 700;
+  font-weight: 800;
   color: var(--text-muted);
-  width: 20px;
   text-align: center;
-  flex-shrink: 0;
 }
 
 .weekly-slot-input {
-  flex: 1;
+  width: 100%;
   background: transparent;
   border: none;
   outline: none;
   font-size: 14px;
+  font-weight: 500;
   color: var(--text-primary);
   padding: 4px 0;
 }
 
 .weekly-slot.done .weekly-slot-input {
   text-decoration: line-through;
+  color: var(--text-secondary);
+}
+
+/* ================= EVERYTIME-STYLE 24H TIMETABLE ================= */
+.tt-section {
+  margin-top: 18px;
+  padding: 18px 20px;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.tt-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.tt-scroll-wrap {
+  overflow-x: auto;
+  overflow-y: auto;
+  max-height: 620px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  background: var(--bg-surface);
+}
+
+.tt-grid-weekly {
+  display: grid;
+  grid-template-columns: 56px repeat(7, minmax(112px, 1fr));
+  min-width: 840px;
+}
+
+.tt-grid-daily {
+  display: grid;
+  grid-template-columns: 60px 1fr;
+}
+
+.tt-corner {
+  position: sticky;
+  top: 0;
+  z-index: 6;
+  height: 36px;
+  background: var(--bg-base);
+  border-bottom: 1px solid var(--border);
+  border-right: 1px solid var(--border);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 11px;
+  font-weight: 700;
   color: var(--text-muted);
+}
+
+.tt-day-head {
+  position: sticky;
+  top: 0;
+  z-index: 5;
+  height: 36px;
+  background: var(--bg-base);
+  border-bottom: 1px solid var(--border);
+  border-right: 1px solid var(--border);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 12.5px;
+  font-weight: 800;
+  color: var(--text-primary);
+}
+
+.tt-day-head:last-child {
+  border-right: none;
+}
+
+.tt-day-head.is-today {
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+
+.tt-gutter {
+  border-right: 1px solid var(--border);
+  background: var(--bg-base);
+}
+
+.tt-hour-label {
+  height: 44px;
+  padding: 4px 8px 0 0;
+  text-align: right;
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--text-muted);
+  border-bottom: 1px solid var(--border);
+  user-select: none;
+}
+
+.tt-col {
+  position: relative;
+  border-right: 1px solid var(--border);
+}
+
+.tt-col:last-child {
+  border-right: none;
+}
+
+.tt-cell {
+  height: 44px;
+  border-bottom: 1px solid var(--border);
+  position: relative;
+  cursor: pointer;
+  transition: background 0.12s;
+}
+
+.tt-cell::after {
+  content: '';
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 50%;
+  border-top: 1px dashed rgba(209, 209, 218, 0.55);
+  pointer-events: none;
+}
+
+.tt-cell:hover {
+  background: var(--accent-soft);
+}
+
+.tt-blocks-layer {
+  position: absolute;
+  inset: 0 3px 0 3px;
+  pointer-events: none;
+}
+
+.tt-block {
+  position: absolute;
+  left: 0;
+  right: 0;
+  pointer-events: auto;
+  border-radius: 7px;
+  padding: 4px 7px;
+  cursor: pointer;
+  overflow: hidden;
+  border-left: 3px solid transparent;
+  box-shadow: 0 2px 6px rgba(17, 19, 24, 0.08);
+  transition: filter 0.12s, transform 0.1s;
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
+
+.tt-block:hover {
+  filter: brightness(0.96);
+  z-index: 4;
+}
+
+.tt-block.is-done {
+  opacity: 0.62;
+}
+
+.tt-block.is-done .tt-block-title {
+  text-decoration: line-through;
+}
+
+.tt-block.c-crimson { background: #ffe4e8; border-left-color: #e11d48; color: #881337; }
+.tt-block.c-blue    { background: #dbeafe; border-left-color: #2563eb; color: #1e3a8a; }
+.tt-block.c-emerald { background: #d1fae5; border-left-color: #059669; color: #065f46; }
+.tt-block.c-amber   { background: #fef3c7; border-left-color: #d97706; color: #78350f; }
+.tt-block.c-violet  { background: #ede9fe; border-left-color: #7c3aed; color: #4c1d95; }
+.tt-block.c-ink     { background: #e5e7eb; border-left-color: #111318; color: #111318; }
+
+.tt-block-title {
+  font-size: 12px;
+  font-weight: 800;
+  line-height: 1.25;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.tt-block-time {
+  font-size: 10.5px;
+  font-weight: 600;
+  opacity: 0.8;
+  white-space: nowrap;
+}
+
+.tt-block-memo {
+  font-size: 10.5px;
+  opacity: 0.82;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.tt-color-picker {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.tt-color-dot {
+  width: 26px;
+  height: 26px;
+  border-radius: 50%;
+  border: 2px solid transparent;
+  transition: transform 0.12s, box-shadow 0.12s;
+}
+
+.tt-color-dot.active {
+  transform: scale(1.12);
+  box-shadow: 0 0 0 2px #ffffff, 0 0 0 4px #111318;
 }
 
 /* Monthly Planner */

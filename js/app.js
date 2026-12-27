@@ -317,6 +317,74 @@
     openModal('ddayModal');
   }
 
+  let ttSelectedColor = 'crimson';
+  let ttSelectedDays = new Set([0]);
+
+  function populateTimeSelects() {
+    const startSel = document.getElementById('ttStartSelect');
+    const endSel = document.getElementById('ttEndSelect');
+    if (!startSel || !endSel || startSel.options.length > 0) return;
+
+    for (let m = 0; m < 24 * 60; m += 30) {
+      const label = `${String(Math.floor(m / 60)).padStart(2, '0')}:${String(m % 60).padStart(2, '0')}`;
+      startSel.add(new Option(label, String(m)));
+    }
+    for (let m = 30; m <= 24 * 60; m += 30) {
+      const label = `${String(Math.floor(m / 60)).padStart(2, '0')}:${String(m % 60).padStart(2, '0')}`;
+      endSel.add(new Option(label, String(m)));
+    }
+  }
+
+  function syncTimetableModalChips() {
+    document.querySelectorAll('#ttDayChips [data-tt-day]').forEach((btn) => {
+      btn.classList.toggle('active', ttSelectedDays.has(Number(btn.dataset.ttDay)));
+    });
+    document.querySelectorAll('#ttColorPicker [data-tt-color]').forEach((btn) => {
+      btn.classList.toggle('active', btn.dataset.ttColor === ttSelectedColor);
+    });
+  }
+
+  function openTimetableModal({ scope, targetKey, dayIndex = 0, startMin = 9 * 60, endMin = 10 * 60, block = null }) {
+    populateTimeSelects();
+    const isEdit = Boolean(block);
+
+    document.getElementById('timetableModalTitle').textContent = isEdit
+      ? (scope === 'weekly' ? '주간 시간표 블록 수정' : '일간 시간표 블록 수정')
+      : (scope === 'weekly' ? '주간 24시간 시간표 블록 추가' : '일간 24시간 시간표 블록 추가');
+
+    document.getElementById('ttScopeInput').value = scope;
+    document.getElementById('ttTargetKeyInput').value = targetKey;
+    document.getElementById('ttBlockIdInput').value = isEdit ? block.id : '';
+    document.getElementById('ttTitleInput').value = isEdit ? block.title : '';
+    document.getElementById('ttMemoInput').value = isEdit ? (block.memo || '') : '';
+    document.getElementById('ttStartSelect').value = String(isEdit ? block.startMin : startMin);
+    document.getElementById('ttEndSelect').value = String(isEdit ? block.endMin : Math.max(startMin + 30, endMin));
+
+    const daysGroup = document.getElementById('ttDaysGroup');
+    if (scope === 'weekly') {
+      daysGroup.style.display = 'flex';
+      ttSelectedDays = new Set([isEdit ? block.dayIndex : dayIndex]);
+    } else {
+      daysGroup.style.display = 'none';
+      ttSelectedDays = new Set([0]);
+    }
+
+    const doneWrap = document.getElementById('ttDoneWrap');
+    if (scope === 'daily') {
+      doneWrap.style.display = 'flex';
+      document.getElementById('ttDoneInput').checked = isEdit ? Boolean(block.done) : false;
+    } else {
+      doneWrap.style.display = 'none';
+    }
+
+    ttSelectedColor = isEdit ? (block.color || 'crimson') : 'crimson';
+    syncTimetableModalChips();
+
+    document.getElementById('ttDeleteBtn').style.display = isEdit ? 'inline-flex' : 'none';
+    openModal('timetableModal');
+    setTimeout(() => document.getElementById('ttTitleInput').focus(), 40);
+  }
+
   function handleAwayReturn({ awaySec, subjectId, usedAllowedAppId }) {
     const Store = window.ExamLog.Store;
     const DateUtils = window.ExamLog.DateUtils;
@@ -524,6 +592,112 @@
       showToast('계획 시간을 저장했습니다.');
     });
 
+    // 24h Timetable modal events
+    document.getElementById('ttDayChips').addEventListener('click', (e) => {
+      const btn = e.target.closest('[data-tt-day]');
+      if (!btn) return;
+      const d = Number(btn.dataset.ttDay);
+      const isEdit = Boolean(document.getElementById('ttBlockIdInput').value);
+      if (isEdit) {
+        ttSelectedDays = new Set([d]);
+      } else {
+        if (ttSelectedDays.has(d) && ttSelectedDays.size > 1) ttSelectedDays.delete(d);
+        else ttSelectedDays.add(d);
+      }
+      syncTimetableModalChips();
+    });
+
+    document.getElementById('ttColorPicker').addEventListener('click', (e) => {
+      const btn = e.target.closest('[data-tt-color]');
+      if (!btn) return;
+      ttSelectedColor = btn.dataset.ttColor;
+      syncTimetableModalChips();
+    });
+
+    document.getElementById('timetableForm').addEventListener('submit', (e) => {
+      e.preventDefault();
+      const Store = window.ExamLog.Store;
+      const DateUtils = window.ExamLog.DateUtils;
+      const scope = document.getElementById('ttScopeInput').value;
+      const targetKey = document.getElementById('ttTargetKeyInput').value;
+      const blockId = document.getElementById('ttBlockIdInput').value;
+      const title = document.getElementById('ttTitleInput').value.trim();
+      const memo = document.getElementById('ttMemoInput').value.trim();
+      const startMin = Number(document.getElementById('ttStartSelect').value);
+      const endMin = Number(document.getElementById('ttEndSelect').value);
+      const done = document.getElementById('ttDoneInput').checked;
+
+      if (!title) return;
+      if (endMin <= startMin) {
+        showToast('종료 시각은 시작 시각보다 뒤여야 합니다.');
+        return;
+      }
+
+      if (scope === 'daily') {
+        const rec = Store.getDayRecord(targetKey);
+        if (blockId) {
+          const idx = rec.timetableBlocks.findIndex((b) => b.id === blockId);
+          if (idx !== -1) {
+            rec.timetableBlocks[idx] = { ...rec.timetableBlocks[idx], title, startMin, endMin, color: ttSelectedColor, memo, done };
+          }
+        } else {
+          rec.timetableBlocks.push({
+            id: DateUtils.uid('dtt'),
+            title,
+            startMin,
+            endMin,
+            color: ttSelectedColor,
+            memo,
+            done
+          });
+        }
+      } else {
+        const list = Store.getWeeklyTimetable(targetKey);
+        if (blockId) {
+          const idx = list.findIndex((b) => b.id === blockId);
+          const dayIndex = Array.from(ttSelectedDays)[0] ?? 0;
+          if (idx !== -1) {
+            list[idx] = { ...list[idx], dayIndex, title, startMin, endMin, color: ttSelectedColor, memo };
+          }
+        } else {
+          Array.from(ttSelectedDays).forEach((dayIndex) => {
+            list.push({
+              id: DateUtils.uid('wtt'),
+              dayIndex,
+              title,
+              startMin,
+              endMin,
+              color: ttSelectedColor,
+              memo
+            });
+          });
+        }
+      }
+
+      Store.save(true);
+      closeModal('timetableModal');
+      showToast(blockId ? '시간표 블록을 수정했습니다.' : '시간표에 블록을 추가했습니다.');
+    });
+
+    document.getElementById('ttDeleteBtn').addEventListener('click', () => {
+      const Store = window.ExamLog.Store;
+      const scope = document.getElementById('ttScopeInput').value;
+      const targetKey = document.getElementById('ttTargetKeyInput').value;
+      const blockId = document.getElementById('ttBlockIdInput').value;
+      if (!blockId) return;
+
+      if (scope === 'daily') {
+        const rec = Store.getDayRecord(targetKey);
+        rec.timetableBlocks = rec.timetableBlocks.filter((b) => b.id !== blockId);
+      } else {
+        const state = Store.getState();
+        state.weeklyTimetables[targetKey] = Store.getWeeklyTimetable(targetKey).filter((b) => b.id !== blockId);
+      }
+      Store.save(true);
+      closeModal('timetableModal');
+      showToast('시간표 블록을 삭제했습니다.');
+    });
+
     // Export / Import JSON backup
     document.getElementById('exportDataBtn').addEventListener('click', () => {
       const state = window.ExamLog.Store.getState();
@@ -586,6 +760,7 @@
       openAllowedAppsModal,
       openPricingModal,
       openDdayModal,
+      openTimetableModal,
       openPlanEditModal
     };
 
