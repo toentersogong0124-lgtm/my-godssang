@@ -157,6 +157,7 @@
                   <span class="rank-num mono ${rank <= 3 ? `rank-${rank}` : ''}">${rank}</span>
                 </div>
                 <div class="rank-user">
+                  ${entry.isMe && state.profile.avatarUrl ? `<span class="post-avatar" style="width:24px; height:24px; flex-shrink:0;"><img src="${escapeHtml(state.profile.avatarUrl)}" alt="내 프로필" /></span>` : ''}
                   <span class="rank-name">${escapeHtml(entry.nickname)}</span>
                   ${entry.isMe ? '<span class="badge badge-indigo">나</span>' : ''}
                 </div>

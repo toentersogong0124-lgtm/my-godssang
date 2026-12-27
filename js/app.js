@@ -510,6 +510,16 @@
       label.textContent = track.name;
     }
 
+    const avatarMount = document.getElementById('headerAvatarMount');
+    if (avatarMount) {
+      const { escapeHtml } = window.ExamLog.DateUtils;
+      if (state.profile.avatarUrl) {
+        avatarMount.innerHTML = `<img src="${escapeHtml(state.profile.avatarUrl)}" alt="프로필" />`;
+      } else {
+        avatarMount.textContent = (state.profile.nickname || '갓').slice(0, 1);
+      }
+    }
+
     const planBtn = document.getElementById('headerPlanBtn');
     if (planBtn) {
       planBtn.className = `plan-pill tier-${tier}`;

@@ -4,6 +4,40 @@
   window.ExamLog = window.ExamLog || {};
 
   let selectedTrackId = 'cpa';
+  let draftAvatarUrl = '';
+
+  function resizeAvatarFile(file) {
+    return new Promise((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onerror = () => reject(new Error('파일을 읽지 못했습니다.'));
+      reader.onload = () => {
+        const img = new Image();
+        img.onerror = () => reject(new Error('올바른 이미지 파일이 아닙니다.'));
+        img.onload = () => {
+          const size = 160;
+          const canvas = document.createElement('canvas');
+          canvas.width = size;
+          canvas.height = size;
+          const ctx = canvas.getContext('2d');
+          const minSide = Math.min(img.width, img.height);
+          const sx = (img.width - minSide) / 2;
+          const sy = (img.height - minSide) / 2;
+          ctx.drawImage(img, sx, sy, minSide, minSide, 0, 0, size, size);
+          resolve(canvas.toDataURL('image/jpeg', 0.82));
+        };
+        img.src = String(reader.result);
+      };
+      reader.readAsDataURL(file);
+    });
+  }
+
+  function renderAvatarInner(url, nick) {
+    const { escapeHtml } = window.ExamLog.DateUtils;
+    if (url) {
+      return `<img src="${escapeHtml(url)}" alt="프로필 사진" />`;
+    }
+    return escapeHtml((nick || '갓').slice(0, 1));
+  }
 
   function renderOnboarding() {
     const overlay = document.getElementById('onboardingOverlay');
@@ -17,6 +51,7 @@
     }
 
     selectedTrackId = state.profile.trackId || 'cpa';
+    draftAvatarUrl = state.profile.avatarUrl || (state.auth && state.auth.photoURL) || '';
     const trackList = Tracks.getTrackList();
 
     overlay.innerHTML = `
@@ -24,10 +59,23 @@
         <div class="onboarding-head">
           <div class="brand-btn" style="cursor:default;">
             <span class="brand-dot"></span>
-            <span>나의 GOD生</span>
+            <span>나의 GOD<span style="color:var(--accent);">生</span></span>
           </div>
-          <h1>준비 중인 시험 · 트랙을 선택하세요</h1>
-          <p>선택한 분류에 맞춰 1차/2차 기본 과목과 전용 커뮤니티가 자동으로 세팅됩니다. 설정에서 언제든 변경할 수 있어요.</p>
+          <h1>프로필 &amp; 준비 중인 트랙을 설정하세요</h1>
+          <p>앱에서 사용할 프로필 사진과 닉네임, 그리고 내 시험 트랙을 선택하면 바로 시작됩니다.</p>
+        </div>
+
+        <div class="profile-setup-row">
+          <div class="avatar-preview-lg" id="onboardingAvatarPreview">${renderAvatarInner(draftAvatarUrl, state.profile.nickname)}</div>
+          <div style="flex:1; min-width:180px;">
+            <div style="font-size:13.5px; font-weight:700; color:var(--text-primary);">앱 프로필 사진</div>
+            <div style="font-size:12px; color:var(--text-secondary); margin-top:2px;">커뮤니티, 주간 랭킹, 상단 프로필에 표시됩니다.</div>
+            <div style="display:flex; gap:8px; margin-top:8px; flex-wrap:wrap;">
+              <button type="button" class="btn btn-secondary btn-sm" id="onboardingPickPhotoBtn">사진 선택</button>
+              <button type="button" class="btn btn-secondary btn-sm" id="onboardingClearPhotoBtn">기본 이니셜</button>
+              <input type="file" id="onboardingPhotoInput" accept="image/*" style="display:none;" />
+            </div>
+          </div>
         </div>
 
         <div class="track-grid" id="onboardingTrackGrid">
@@ -81,12 +129,39 @@
       });
     });
 
+    const photoInput = overlay.querySelector('#onboardingPhotoInput');
+    const avatarPreview = overlay.querySelector('#onboardingAvatarPreview');
+    const nickInputEl = overlay.querySelector('#onboardingNickname');
+
+    overlay.querySelector('#onboardingPickPhotoBtn').addEventListener('click', () => photoInput.click());
+    overlay.querySelector('#onboardingClearPhotoBtn').addEventListener('click', () => {
+      draftAvatarUrl = '';
+      avatarPreview.innerHTML = renderAvatarInner('', nickInputEl.value);
+    });
+    photoInput.addEventListener('change', async (e) => {
+      const file = e.target.files && e.target.files[0];
+      if (!file) return;
+      try {
+        draftAvatarUrl = await resizeAvatarFile(file);
+        avatarPreview.innerHTML = renderAvatarInner(draftAvatarUrl, nickInputEl.value);
+      } catch (err) {
+        window.ExamLog.App.showToast(err.message || '사진을 불러오지 못했습니다.');
+      }
+      e.target.value = '';
+    });
+    nickInputEl.addEventListener('input', () => {
+      if (!draftAvatarUrl) {
+        avatarPreview.innerHTML = renderAvatarInner('', nickInputEl.value);
+      }
+    });
+
     overlay.querySelector('#onboardingForm').addEventListener('submit', (e) => {
       e.preventDefault();
-      const nick = overlay.querySelector('#onboardingNickname').value.trim() || '열공수험생';
+      const nick = nickInputEl.value.trim() || '열공수험생';
       const st = window.ExamLog.Store.getState();
       st.profile.trackId = selectedTrackId;
       st.profile.nickname = nick;
+      st.profile.avatarUrl = draftAvatarUrl;
       st.profile.activeExamStage = Tracks.resolveStage(selectedTrackId, null);
       st.profile.onboarded = true;
       window.ExamLog.Store.save(true);
@@ -121,11 +196,18 @@
         </div>
       ` : ''}
 
-      <div class="field-group">
-        <label class="field-label" for="settingsNickInput">닉네임</label>
-        <div style="display:flex; gap:8px;">
-          <input type="text" class="input" id="settingsNickInput" value="${escapeHtml(state.profile.nickname)}" maxlength="16" />
-          <button type="button" class="btn btn-secondary" id="saveNickBtn">변경</button>
+      <div class="profile-setup-row">
+        <div class="avatar-preview-lg" id="settingsAvatarPreview">${renderAvatarInner(state.profile.avatarUrl, state.profile.nickname)}</div>
+        <div style="flex:1; min-width:200px; display:flex; flex-direction:column; gap:8px;">
+          <div style="display:flex; gap:8px;">
+            <input type="text" class="input" id="settingsNickInput" value="${escapeHtml(state.profile.nickname)}" placeholder="닉네임 입력" maxlength="16" />
+            <button type="button" class="btn btn-primary" id="saveNickBtn">저장</button>
+          </div>
+          <div style="display:flex; gap:6px; flex-wrap:wrap;">
+            <button type="button" class="btn btn-secondary btn-sm" id="settingsPickPhotoBtn">프로필 사진 변경</button>
+            ${state.profile.avatarUrl ? '<button type="button" class="btn btn-secondary btn-sm" id="settingsClearPhotoBtn">사진 삭제</button>' : ''}
+            <input type="file" id="settingsPhotoInput" accept="image/*" style="display:none;" />
+          </div>
         </div>
       </div>
 
@@ -209,8 +291,35 @@
       if (!val) return;
       state.profile.nickname = val;
       Store.save(true);
-      window.ExamLog.App.showToast('닉네임을 변경했습니다.');
+      renderSettingsModal();
+      window.ExamLog.App.showToast('닉네임을 저장했습니다.');
     });
+
+    const settingsPhotoInput = body.querySelector('#settingsPhotoInput');
+    body.querySelector('#settingsPickPhotoBtn').addEventListener('click', () => settingsPhotoInput.click());
+    settingsPhotoInput.addEventListener('change', async (e) => {
+      const file = e.target.files && e.target.files[0];
+      if (!file) return;
+      try {
+        state.profile.avatarUrl = await resizeAvatarFile(file);
+        Store.save(true);
+        renderSettingsModal();
+        window.ExamLog.App.showToast('프로필 사진을 변경했습니다.');
+      } catch (err) {
+        window.ExamLog.App.showToast(err.message || '사진 변경에 실패했습니다.');
+      }
+      e.target.value = '';
+    });
+
+    const settingsClearPhotoBtn = body.querySelector('#settingsClearPhotoBtn');
+    if (settingsClearPhotoBtn) {
+      settingsClearPhotoBtn.addEventListener('click', () => {
+        state.profile.avatarUrl = '';
+        Store.save(true);
+        renderSettingsModal();
+        window.ExamLog.App.showToast('기본 이니셜 프로필로 변경했습니다.');
+      });
+    }
 
     body.querySelector('#settingsCreateCustomTrackBtn').addEventListener('click', () => {
       document.getElementById('settingsModal').classList.remove('open');

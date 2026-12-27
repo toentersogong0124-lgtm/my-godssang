@@ -126,7 +126,7 @@
           <form class="card community-composer" id="communityPostForm">
             <div class="composer-top">
               <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
-                <span class="post-avatar">${escapeHtml((state.profile.nickname || '나').slice(0, 1))}</span>
+                <span class="post-avatar">${state.profile.avatarUrl ? `<img src="${escapeHtml(state.profile.avatarUrl)}" alt="내 프로필" />` : escapeHtml((state.profile.nickname || '나').slice(0, 1))}</span>
                 <strong style="font-size:13.5px;">${escapeHtml(state.profile.nickname || '열공수험생')}</strong>
                 ${isLifetime ? '<span class="badge badge-gold">👑 평생 회원</span>' : '<span class="badge badge-indigo">연간 패스</span>'}
                 <span style="font-size:12px; color:var(--text-muted);">· ${escapeHtml(track.name)} 라운지</span>
@@ -194,7 +194,7 @@
               <article class="card post-card" data-post-id="${post.id}">
                 <div class="post-head">
                   <div class="post-author-row">
-                    <span class="post-avatar">${escapeHtml((post.author || '?').slice(0, 1))}</span>
+                    <span class="post-avatar">${post.authorPhoto ? `<img src="${escapeHtml(post.authorPhoto)}" alt="프로필" />` : escapeHtml((post.author || '?').slice(0, 1))}</span>
                     <span class="post-author">${escapeHtml(post.author)}</span>
                     ${post.authorTier === 'lifetime' ? '<span class="badge badge-gold">👑 평생 회원</span>' : ''}
                     <span class="badge ${catMeta.badgeClass}">${catMeta.label}</span>
@@ -299,6 +299,7 @@
           try {
             const newId = await Firebase.addCommunityPost(viewingTrackId, {
               author: state.profile.nickname || '수험생',
+              authorPhoto: state.profile.avatarUrl || '',
               authorTier: Store.getTier(),
               category: composerCategory,
               content,
@@ -408,6 +409,7 @@
         try {
           await Firebase.addCommunityComment(postId, {
             author: state.profile.nickname || '수험생',
+            authorPhoto: state.profile.avatarUrl || '',
             authorTier: Store.getTier(),
             text
           });

@@ -186,6 +186,7 @@
               id: doc.id,
               trackId: data.trackId,
               author: data.author || '수험생',
+              authorPhoto: data.authorPhoto || '',
               authorUid: data.authorUid || '',
               authorTier: data.authorTier || 'free',
               category: data.category || 'free',
@@ -208,7 +209,7 @@
       );
   }
 
-  async function addCommunityPost(trackId, { author, authorTier, category, content, studyBadge }) {
+  async function addCommunityPost(trackId, { author, authorPhoto, authorTier, category, content, studyBadge }) {
     const firestore = getDb();
     const me = getCurrentUser();
     if (!firestore || !me) throw new Error('로그인이 필요합니다.');
@@ -216,6 +217,7 @@
     const docRef = await firestore.collection('community_posts').add({
       trackId,
       author: author || me.displayName || '수험생',
+      authorPhoto: authorPhoto || '',
       authorUid: me.uid,
       authorTier: authorTier || 'free',
       category: category || 'free',
@@ -252,7 +254,7 @@
     });
   }
 
-  async function addCommunityComment(postId, { author, authorTier, text }) {
+  async function addCommunityComment(postId, { author, authorPhoto, authorTier, text }) {
     const firestore = getDb();
     const me = getCurrentUser();
     if (!firestore || !me) throw new Error('로그인이 필요합니다.');
@@ -261,6 +263,7 @@
     const commentObj = {
       id: window.ExamLog.DateUtils.uid('cmt'),
       author: author || me.displayName || '수험생',
+      authorPhoto: authorPhoto || '',
       authorUid: me.uid,
       authorTier: authorTier || 'free',
       text: text.trim(),

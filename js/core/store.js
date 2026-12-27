@@ -58,6 +58,7 @@
         onboarded: false,
         trackId: 'cpa',
         nickname: '열공수험생',
+        avatarUrl: '',
         activeExamStage: '1st'
       },
       // Per-track user subject overrides & custom subjects
@@ -492,6 +493,9 @@
     if (name && (!state.profile.nickname || state.profile.nickname === '열공수험생')) {
       state.profile.nickname = name;
     }
+    if (photoURL && !state.profile.avatarUrl) {
+      state.profile.avatarUrl = photoURL;
+    }
     save(true);
   }
 
@@ -591,6 +595,7 @@
       const post = {
         id: window.ExamLog.DateUtils.uid('post'),
         author: state.profile.nickname || '수험생',
+        authorPhoto: state.profile.avatarUrl || '',
         authorTier: getTier(),
         category: category || 'free',
         content: content.trim(),
@@ -625,6 +630,7 @@
       post.comments.push({
         id: window.ExamLog.DateUtils.uid('cmt'),
         author: state.profile.nickname || '수험생',
+        authorPhoto: state.profile.avatarUrl || '',
         authorTier: getTier(),
         text: text.trim(),
         isMine: true,
