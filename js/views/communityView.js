@@ -123,13 +123,12 @@
               <strong>아직 작성된 글이 없습니다</strong>
               첫 번째 글을 남겨 ${escapeHtml(track.name)} 커뮤니티 대화를 시작해 보세요!
             </div>
-          ` : filteredPosts.map((post, postIdx) => {
+          ` : filteredPosts.map((post) => {
             const catMeta = CATEGORY_META[post.category] || CATEGORY_META.free;
             const comments = post.comments || [];
             const isOpen = commentOpenState.has(post.id)
               ? commentOpenState.get(post.id)
               : comments.length > 0;
-            const showInFeedAd = !isPro && postIdx === 1;
             return `
               <article class="card post-card" data-post-id="${post.id}">
                 <div class="post-head">
@@ -189,17 +188,6 @@
                   </div>
                 ` : ''}
               </article>
-              ${showInFeedAd ? `
-                <div class="native-ad-slot">
-                  <div style="display:flex; align-items:center; gap:10px; flex-wrap:wrap;">
-                    <span class="native-ad-label">AD · 스폰서</span>
-                    <span style="font-size:13px; color:var(--text-secondary);">
-                      <strong style="color:var(--text-primary);">${escapeHtml(track.name)}</strong> 합격자 추천 인강 · 교재 스폰서 피드 슬롯
-                    </span>
-                  </div>
-                  <button type="button" class="btn btn-secondary btn-sm" data-comm-upgrade="1">광고 없이 보기</button>
-                </div>
-              ` : ''}
             `;
           }).join('')}
         </div>

@@ -162,17 +162,7 @@
               내 현재 주간 일 평균은 <strong class="mono" style="color:var(--text-primary);">${DateUtils.formatHMFromSec(Math.round(mySeconds / 7))}</strong>입니다.
             </p>
           </div>
-        ` : `
-          <div class="native-ad-slot" style="margin-top:14px;">
-            <div style="display:flex; align-items:center; gap:10px; flex-wrap:wrap;">
-              <span class="native-ad-label">AD · 스폰서</span>
-              <span style="font-size:13px; color:var(--text-secondary);">
-                <strong style="color:var(--text-primary);">${escapeHtml(track.name)}</strong> 수험생 전용 기출 단권화 &amp; 스터디카페 제휴 혜택 영역 (애드센스·애드포스트 슬롯)
-              </span>
-            </div>
-            <button type="button" class="btn btn-secondary btn-sm" id="rankHideAdBtn">패스로 광고 제거</button>
-          </div>
-        `}
+        ` : '<div id="adSlotRanking" style="display:none;"></div>'}
       `}
     `;
 
@@ -204,9 +194,6 @@
 
     const upBtn = container.querySelector('#rankUpgradeInlineBtn');
     if (upBtn) upBtn.addEventListener('click', () => window.ExamLog.App.openPricingModal());
-
-    const hideAdBtn = container.querySelector('#rankHideAdBtn');
-    if (hideAdBtn) hideAdBtn.addEventListener('click', () => window.ExamLog.App.openPricingModal());
   }
 
   window.ExamLog.RankingView = {
