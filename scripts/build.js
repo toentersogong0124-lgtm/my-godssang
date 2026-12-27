@@ -1,7 +1,7 @@
 const fs = require('fs');
 const path = require('path');
 
-const ROOT = __dirname;
+const ROOT = path.resolve(__dirname, '..');
 const DIST = path.join(ROOT, 'dist');
 const ENTRIES = ['index.html', 'manifest.json', 'sw.js', 'assets', 'css', 'js'];
 
@@ -18,7 +18,6 @@ function copyRecursive(src, dest) {
     return;
   }
 
-  // Validate JavaScript syntax before copying
   if (src.endsWith('.js')) {
     const code = fs.readFileSync(src, 'utf8');
     try {
