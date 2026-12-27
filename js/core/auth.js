@@ -3,42 +3,61 @@
 
   window.ExamLog = window.ExamLog || {};
 
-  // 실제 배포 시 Google Cloud Console에서 발급받은 OAuth 2.0 Web Client ID를 입력하면
-  // Google Identity Services(GIS) 실인증으로 확장할 수 있습니다.
-  const GOOGLE_CLIENT_ID = '';
+  function initAuthListener() {
+    const Firebase = window.ExamLog.Firebase;
+    const Store = window.ExamLog.Store;
+    if (!Firebase || !Firebase.isReady()) return;
 
-  function isValidEmail(email) {
-    return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(String(email || '').trim());
+    Firebase.onAuthStateChanged((user) => {
+      const state = Store.getState();
+      if (user) {
+        if (!state.auth.signedIn || state.auth.uid !== user.uid || state.auth.email !== user.email) {
+          Store.setAuthUser({
+            provider: 'google',
+            uid: user.uid,
+            email: user.email,
+            name: user.name,
+            photoURL: user.photoURL
+          });
+        }
+      } else if (state.auth && state.auth.signedIn && state.auth.uid) {
+        // Signed out from Firebase session
+        Store.clearAuthUser();
+      }
+    });
   }
 
-  function signInWithGoogle({ email, name }) {
-    const cleanEmail = String(email || '').trim().toLowerCase();
-    const cleanName = String(name || '').trim();
-
-    if (!isValidEmail(cleanEmail)) {
-      return { ok: false, error: '올바른 Google 이메일 주소를 입력해 주세요.' };
+  async function signInWithGoogle() {
+    const Firebase = window.ExamLog.Firebase;
+    if (!Firebase || !Firebase.isReady()) {
+      return { ok: false, error: 'Firebase 연결을 초기화하지 못했습니다. 페이지를 새로고침해 주세요.' };
     }
 
-    const fallbackNick = cleanName || cleanEmail.split('@')[0].slice(0, 14) || '갓생러';
+    const res = await Firebase.signInWithGooglePopup();
+    if (!res.ok) return res;
+
     window.ExamLog.Store.setAuthUser({
       provider: 'google',
-      email: cleanEmail,
-      name: fallbackNick
+      uid: res.user.uid,
+      email: res.user.email,
+      name: res.user.name,
+      photoURL: res.user.photoURL
     });
-
-    return { ok: true };
+    return { ok: true, user: res.user };
   }
 
-  function signOut() {
+  async function signOut() {
     if (window.ExamLog.Store.getState().activeTimer) {
       window.ExamLog.TimerEngine.stop();
+    }
+    if (window.ExamLog.Firebase && window.ExamLog.Firebase.isReady()) {
+      await window.ExamLog.Firebase.signOut();
     }
     window.ExamLog.Store.clearAuthUser();
   }
 
   window.ExamLog.Auth = {
-    GOOGLE_CLIENT_ID,
-    isValidEmail,
+    initAuthListener,
     signInWithGoogle,
     signOut
   };

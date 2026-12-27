@@ -307,11 +307,17 @@
   <!-- TOAST -->
   <div class="toast" id="toast"></div>
 
+  <!-- FIREBASE OFFICIAL SDK (COMPAT) -->
+  <script defer src="https://www.gstatic.com/firebasejs/10.14.1/firebase-app-compat.js"></script>
+  <script defer src="https://www.gstatic.com/firebasejs/10.14.1/firebase-auth-compat.js"></script>
+  <script defer src="https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore-compat.js"></script>
+
   <!-- SCRIPTS (defer order guarantees file:// compatibility without CORS issues) -->
   <script defer src="js/data/tracks.js"></script>
   <script defer src="js/data/mockRankings.js"></script>
   <script defer src="js/data/mockCommunity.js"></script>
   <script defer src="js/core/dateUtils.js"></script>
+  <script defer src="js/core/firebase.js"></script>
   <script defer src="js/core/store.js"></script>
   <script defer src="js/core/auth.js"></script>
   <script defer src="js/core/timerEngine.js"></script>

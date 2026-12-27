@@ -4,6 +4,8 @@
   window.ExamLog = window.ExamLog || {};
 
   let selectedSubjectId = null;
+  let cachedBucketKey = null;
+  let cachedCloudScores = null;
 
   function render(container) {
     const Store = window.ExamLog.Store;
@@ -38,7 +40,32 @@
 
     if (activeSubject) {
       mySeconds = TimerEngine.getWeeklySubjectSeconds(weekStartKey, activeSubject.id);
-      const competitors = MockRankings.getCompetitors(track.id, activeSubject.id, weekStartKey);
+      const bucketKey = `${weekStartKey}__${activeSubject.id}`;
+
+      if (cachedBucketKey !== bucketKey) {
+        cachedBucketKey = bucketKey;
+        cachedCloudScores = null;
+        if (window.ExamLog.Firebase && window.ExamLog.Firebase.isReady()) {
+          window.ExamLog.Firebase.fetchWeeklyScores(weekStartKey, activeSubject.id).then((rows) => {
+            if (cachedBucketKey === bucketKey && Array.isArray(rows) && rows.length > 0) {
+              cachedCloudScores = rows;
+              if (document.body.contains(container)) render(container);
+            }
+          });
+        }
+      }
+
+      const meUid = state.auth && state.auth.uid ? state.auth.uid : '';
+      const realOthers = Array.isArray(cachedCloudScores)
+        ? cachedCloudScores.filter((r) => !meUid || r.uid !== meUid).map((r) => ({ ...r, isMe: false }))
+        : [];
+
+      const mockCompetitors = MockRankings.getCompetitors(track.id, activeSubject.id, weekStartKey);
+      // Prefer real Firestore users first, fill up to 10 with sample entries for early launch
+      const competitors = realOthers.length >= 10
+        ? realOthers
+        : [...realOthers, ...mockCompetitors.slice(0, Math.max(0, 10 - realOthers.length))];
+
       const combined = [
         ...competitors,
         {

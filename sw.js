@@ -12,6 +12,7 @@ const STATIC_ASSETS = [
   './js/data/mockRankings.js',
   './js/data/mockCommunity.js',
   './js/core/dateUtils.js',
+  './js/core/firebase.js',
   './js/core/store.js',
   './js/core/auth.js',
   './js/core/timerEngine.js',

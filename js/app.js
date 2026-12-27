@@ -796,6 +796,13 @@
       navigator.serviceWorker.register('./sw.js').catch(() => {});
     }
 
+    if (window.ExamLog.Firebase) {
+      window.ExamLog.Firebase.init();
+    }
+    if (window.ExamLog.Auth) {
+      window.ExamLog.Auth.initAuthListener();
+    }
+
     bindGlobalEvents();
     window.ExamLog.TimerEngine.init();
     window.ExamLog.TimerEngine.onAwayReturn(handleAwayReturn);

@@ -25,8 +25,10 @@
       auth: {
         signedIn: false,
         provider: null,
+        uid: '',
         email: '',
         name: '',
+        photoURL: '',
         signedInAt: null
       },
       membership: {
@@ -477,12 +479,14 @@
     save(true);
   }
 
-  function setAuthUser({ provider, email, name }) {
+  function setAuthUser({ provider, uid, email, name, photoURL }) {
     state.auth = {
       signedIn: true,
       provider: provider || 'google',
-      email,
-      name,
+      uid: uid || '',
+      email: email || '',
+      name: name || '',
+      photoURL: photoURL || '',
       signedInAt: Date.now()
     };
     if (name && (!state.profile.nickname || state.profile.nickname === '열공수험생')) {
@@ -495,8 +499,10 @@
     state.auth = {
       signedIn: false,
       provider: null,
+      uid: '',
       email: '',
       name: '',
+      photoURL: '',
       signedInAt: null
     };
     save(true);

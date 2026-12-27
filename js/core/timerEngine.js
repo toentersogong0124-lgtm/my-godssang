@@ -102,6 +102,19 @@
     state.activeTimer = null;
     Store.save(notify);
     updateDocumentTitle();
+
+    // Sync accumulated weekly subject score to Firestore for live ranking
+    if (window.ExamLog.Firebase && window.ExamLog.Firebase.getCurrentUser()) {
+      const weekStartKey = window.ExamLog.DateUtils.getWeekStartKey(window.ExamLog.DateUtils.todayKey());
+      const weeklySec = getWeeklySubjectSeconds(weekStartKey, prev.subjectId);
+      window.ExamLog.Firebase.syncWeeklyScore({
+        weekStartKey,
+        trackId: prev.trackId || state.profile.trackId,
+        subjectId: prev.subjectId,
+        nickname: state.profile.nickname,
+        seconds: weeklySec
+      });
+    }
     return prev;
   }
 

@@ -35,10 +35,12 @@
           </div>
 
           <div class="landing-actions">
-            <button type="button" class="google-signin-btn" id="openGoogleAuthBtn">
+            <button type="button" class="google-signin-btn" id="googleSignInPopupBtn">
               ${GOOGLE_G_SVG}
-              <span>Google 아이디로 회원가입 · 시작하기</span>
+              <span id="googleSignInBtnText">Google 아이디로 회원가입 · 시작하기</span>
             </button>
+
+            <div id="landingAuthError" style="display:none; max-width:380px; padding:10px 14px; border-radius:10px; background:rgba(255,241,242,0.96); border:1px solid #fecdd3; color:#be123c; font-size:12.5px; font-weight:600; line-height:1.45;"></div>
 
             <div class="landing-tracks-line">
               감정평가사 · 회계사 · 노무사 · 계리사 · 변리사 · 기술 엔지니어 · 편입 · 대학생
@@ -46,103 +48,32 @@
           </div>
         </div>
       </div>
-
-      <!-- GOOGLE SIGN-UP / SIGN-IN MODAL -->
-      <div class="modal-backdrop" id="googleAuthModal" role="dialog" aria-modal="true" aria-labelledby="googleAuthModalTitle">
-        <div class="modal-card" style="max-width:420px;">
-          <div class="modal-header">
-            <div style="display:flex; align-items:center; gap:9px;">
-              ${GOOGLE_G_SVG}
-              <h2 class="modal-title" id="googleAuthModalTitle">Google 계정으로 시작하기</h2>
-            </div>
-            <button type="button" class="icon-btn" id="closeGoogleAuthBtn" aria-label="닫기">×</button>
-          </div>
-
-          <form id="googleAuthForm">
-            <div class="modal-body">
-              <p style="font-size:12.5px; color:var(--text-secondary); line-height:1.5;">
-                Google 이메일로 간편하게 회원가입하고 공부시간, 플래너, 커뮤니티 기록을 시작하세요.
-              </p>
-
-              <div class="field-group">
-                <label class="field-label" for="googleEmailInput">Google 이메일</label>
-                <input
-                  type="email"
-                  class="input"
-                  id="googleEmailInput"
-                  placeholder="example@gmail.com"
-                  autocomplete="email"
-                  required
-                />
-              </div>
-
-              <div class="field-group">
-                <label class="field-label" for="googleNameInput">닉네임 (랭킹 · 커뮤니티 표시)</label>
-                <input
-                  type="text"
-                  class="input"
-                  id="googleNameInput"
-                  placeholder="예: 갓생수험생"
-                  maxlength="16"
-                />
-              </div>
-
-              <div id="googleAuthError" style="display:none; font-size:12px; font-weight:600; color:var(--danger-text);"></div>
-
-              <div style="font-size:11.5px; color:var(--text-muted); padding:9px 11px; border-radius:var(--radius-sm); background:var(--bg-elevated); border:1px solid var(--border);">
-                입력하신 Google 이메일과 학습 기록은 현재 기기 브라우저에 안전하게 자동 저장됩니다.
-              </div>
-            </div>
-
-            <div class="modal-footer">
-              <button type="button" class="btn btn-secondary" id="cancelGoogleAuthBtn">취소</button>
-              <button type="submit" class="btn btn-primary">가입 및 접속</button>
-            </div>
-          </form>
-        </div>
-      </div>
     `;
 
     overlay.classList.add('open');
 
-    const authModal = overlay.querySelector('#googleAuthModal');
-    const emailInput = overlay.querySelector('#googleEmailInput');
-    const nameInput = overlay.querySelector('#googleNameInput');
-    const errEl = overlay.querySelector('#googleAuthError');
+    const signInBtn = overlay.querySelector('#googleSignInPopupBtn');
+    const signInText = overlay.querySelector('#googleSignInBtnText');
+    const errEl = overlay.querySelector('#landingAuthError');
 
-    overlay.querySelector('#openGoogleAuthBtn').addEventListener('click', () => {
+    signInBtn.addEventListener('click', async () => {
       errEl.style.display = 'none';
-      authModal.classList.add('open');
-      setTimeout(() => emailInput.focus(), 40);
-    });
+      signInBtn.disabled = true;
+      signInText.textContent = 'Google 계정 연결 중...';
 
-    overlay.querySelector('#closeGoogleAuthBtn').addEventListener('click', () => {
-      authModal.classList.remove('open');
-    });
+      const res = await window.ExamLog.Auth.signInWithGoogle();
+      signInBtn.disabled = false;
+      signInText.textContent = 'Google 아이디로 회원가입 · 시작하기';
 
-    overlay.querySelector('#cancelGoogleAuthBtn').addEventListener('click', () => {
-      authModal.classList.remove('open');
-    });
-
-    authModal.addEventListener('click', (e) => {
-      if (e.target === authModal) authModal.classList.remove('open');
-    });
-
-    overlay.querySelector('#googleAuthForm').addEventListener('submit', (e) => {
-      e.preventDefault();
-      const res = window.ExamLog.Auth.signInWithGoogle({
-        email: emailInput.value,
-        name: nameInput.value
-      });
       if (!res.ok) {
         errEl.textContent = res.error;
         errEl.style.display = 'block';
         return;
       }
-      authModal.classList.remove('open');
+
       overlay.classList.remove('open');
       window.ExamLog.OnboardingView.renderOnboarding();
-      window.ExamLog.App.showToast('Google 계정으로 로그인되었습니다.');
+      window.ExamLog.App.showToast(`${res.user.name}님, Google 계정으로 로그인되었습니다!`);
     });
   }
 

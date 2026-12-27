@@ -16,11 +16,60 @@
   let composerCategory = 'free';
   const commentOpenState = new Map();
 
+  // Firestore real-time state
+  let unsubscribeFirestore = null;
+  let subscribedTrackId = null;
+  let cloudPosts = null; // null = not connected/error, Array = live Firestore posts
+  let cloudStatus = 'connecting'; // 'live' | 'fallback' | 'connecting'
+  let lastContainer = null;
+
+  function ensureCloudSubscription(trackId) {
+    const Firebase = window.ExamLog.Firebase;
+    if (!Firebase || !Firebase.isReady()) {
+      cloudPosts = null;
+      cloudStatus = 'fallback';
+      return;
+    }
+
+    if (subscribedTrackId === trackId && unsubscribeFirestore) {
+      return;
+    }
+
+    if (unsubscribeFirestore) {
+      unsubscribeFirestore();
+      unsubscribeFirestore = null;
+    }
+
+    subscribedTrackId = trackId;
+    cloudStatus = 'connecting';
+    cloudPosts = null;
+
+    unsubscribeFirestore = Firebase.subscribeCommunity(
+      trackId,
+      (posts) => {
+        cloudPosts = posts;
+        cloudStatus = 'live';
+        if (lastContainer && document.body.contains(lastContainer)) {
+          render(lastContainer);
+        }
+      },
+      () => {
+        cloudPosts = null;
+        cloudStatus = 'fallback';
+        if (lastContainer && document.body.contains(lastContainer)) {
+          render(lastContainer);
+        }
+      }
+    );
+  }
+
   function render(container) {
+    lastContainer = container;
     const Store = window.ExamLog.Store;
     const Tracks = window.ExamLog.Tracks;
     const DateUtils = window.ExamLog.DateUtils;
     const TimerEngine = window.ExamLog.TimerEngine;
+    const Firebase = window.ExamLog.Firebase;
     const { escapeHtml } = DateUtils;
 
     const state = Store.getState();
@@ -31,9 +80,18 @@
       lastProfileTrackId = state.profile.trackId;
     }
 
+    ensureCloudSubscription(viewingTrackId);
+
     const track = Tracks.getTrack(viewingTrackId);
     const allTracks = Tracks.getTrackList();
-    const allPosts = Store.CommunityAPI.getPosts(viewingTrackId);
+    const isCloudLive = cloudStatus === 'live' && Array.isArray(cloudPosts);
+
+    // Combine real Firestore posts (top) with local seed posts only if no cloud posts exist yet
+    const localPosts = Store.CommunityAPI.getPosts(viewingTrackId);
+    const allPosts = isCloudLive
+      ? (cloudPosts.length > 0 ? cloudPosts : localPosts)
+      : localPosts;
+
     const filteredPosts = activeCategory === 'all'
       ? allPosts
       : allPosts.filter((p) => p.category === activeCategory);
@@ -45,9 +103,11 @@
       <div class="section-head">
         <div>
           <h1 class="section-title">${escapeHtml(track.name)} 커뮤니티</h1>
-          <p class="section-subtitle">같은 목표를 준비하는 사람들과 공부 인증, 질문, 수험 정보를 자유롭게 나눠보세요.</p>
+          <p class="section-subtitle">같은 목표를 준비하는 사람들과 공부 인증, 질문, 수험 정보를 실시간으로 나눠보세요.</p>
         </div>
-        <span class="badge badge-slate">로컬 MVP 라운지</span>
+        <span class="badge ${isCloudLive ? 'badge-emerald' : 'badge-slate'}">
+          ${isCloudLive ? '● 실시간 DB 연동' : '로컬 라운지'}
+        </span>
       </div>
 
       <div class="community-layout">
@@ -92,7 +152,7 @@
                 <input type="checkbox" id="attachStudyBadgeChk" ${composerCategory === 'study_log' ? 'checked' : ''} />
                 <span>내 오늘 공부시간 배지 첨부 <strong class="mono" style="color:var(--accent);">(${todayBadgeText})</strong></span>
               </label>
-              <button type="submit" class="btn btn-primary">글 남기기</button>
+              <button type="submit" class="btn btn-primary" id="communitySubmitBtn">글 남기기</button>
             </div>
           </form>
         ` : `
@@ -129,6 +189,7 @@
             const isOpen = commentOpenState.has(post.id)
               ? commentOpenState.get(post.id)
               : comments.length > 0;
+            const isSeedPost = String(post.id).startsWith('seed_');
             return `
               <article class="card post-card" data-post-id="${post.id}">
                 <div class="post-head">
@@ -141,14 +202,14 @@
                   </div>
                   <div style="display:flex; align-items:center; gap:8px;">
                     <span class="post-time">${DateUtils.formatRelativeTime(post.createdAt)}</span>
-                    ${post.isMine ? `<button type="button" class="btn btn-secondary btn-sm" data-del-post="${post.id}" style="padding:2px 8px; color:var(--danger-text);">삭제</button>` : ''}
+                    ${post.isMine ? `<button type="button" class="btn btn-secondary btn-sm" data-del-post="${post.id}" data-is-seed="${isSeedPost ? '1' : '0'}" style="padding:2px 8px; color:var(--danger-text);">삭제</button>` : ''}
                   </div>
                 </div>
 
                 <div class="post-content">${escapeHtml(post.content)}</div>
 
                 <div class="post-actions">
-                  <button type="button" class="post-act-btn ${post.likedByMe ? 'liked' : ''}" data-like-post="${post.id}">
+                  <button type="button" class="post-act-btn ${post.likedByMe ? 'liked' : ''}" data-like-post="${post.id}" data-is-seed="${isSeedPost ? '1' : '0'}">
                     <span>${post.likedByMe ? '♥' : '♡'}</span>
                     <span class="mono">${post.likes || 0}</span>
                   </button>
@@ -169,13 +230,13 @@
                         </div>
                         <div style="display:flex; align-items:center; gap:6px; flex-shrink:0;">
                           <span class="post-time">${DateUtils.formatRelativeTime(c.createdAt)}</span>
-                          ${c.isMine ? `<button type="button" class="post-act-btn" data-del-comment="${c.id}" data-parent-post="${post.id}" style="padding:1px 6px; color:var(--danger-text);">×</button>` : ''}
+                          ${c.isMine ? `<button type="button" class="post-act-btn" data-del-comment="${c.id}" data-parent-post="${post.id}" data-is-seed="${isSeedPost ? '1' : '0'}" style="padding:1px 6px; color:var(--danger-text);">×</button>` : ''}
                         </div>
                       </div>
                     `).join('')}
 
                     ${isPro ? `
-                      <form class="comment-form" data-comment-form="${post.id}">
+                      <form class="comment-form" data-comment-form="${post.id}" data-is-seed="${isSeedPost ? '1' : '0'}">
                         <input type="text" class="input" placeholder="댓글을 입력하고 Enter..." maxlength="200" required style="padding:7px 10px; font-size:13px;" />
                         <button type="submit" class="btn btn-secondary btn-sm">등록</button>
                       </form>
@@ -203,7 +264,6 @@
       render(container);
     });
 
-    // Composer category & submit (only rendered when isPro)
     const commPricingBtn = container.querySelector('#commOpenPricingBtn');
     if (commPricingBtn) {
       commPricingBtn.addEventListener('click', () => window.ExamLog.App.openPricingModal());
@@ -226,12 +286,35 @@
 
     const postForm = container.querySelector('#communityPostForm');
     if (postForm) {
-      postForm.addEventListener('submit', (e) => {
+      postForm.addEventListener('submit', async (e) => {
         e.preventDefault();
         const textarea = container.querySelector('#communityPostInput');
+        const submitBtn = container.querySelector('#communitySubmitBtn');
         const content = textarea.value.trim();
         if (!content) return;
         const attach = container.querySelector('#attachStudyBadgeChk').checked;
+
+        if (isCloudLive && Firebase && Firebase.getCurrentUser()) {
+          submitBtn.disabled = true;
+          try {
+            const newId = await Firebase.addCommunityPost(viewingTrackId, {
+              author: state.profile.nickname || '수험생',
+              authorTier: Store.getTier(),
+              category: composerCategory,
+              content,
+              studyBadge: attach ? todayBadgeText : ''
+            });
+            commentOpenState.set(newId, true);
+            textarea.value = '';
+            window.ExamLog.App.showToast('실시간 커뮤니티에 게시글이 등록되었습니다!');
+          } catch (err) {
+            window.ExamLog.App.showToast('Firestore 저장 실패: 보안 규칙을 확인해 주세요.');
+          } finally {
+            submitBtn.disabled = false;
+          }
+          return;
+        }
+
         const created = Store.CommunityAPI.addPost(viewingTrackId, {
           category: composerCategory,
           content,
@@ -242,7 +325,6 @@
       });
     }
 
-    // Filter category
     container.querySelector('#communityCatFilter').addEventListener('click', (e) => {
       const chip = e.target.closest('[data-filter-cat]');
       if (!chip) return;
@@ -250,9 +332,8 @@
       render(container);
     });
 
-    // Post list actions
     const postList = container.querySelector('#communityPostList');
-    postList.addEventListener('click', (e) => {
+    postList.addEventListener('click', async (e) => {
       if (e.target.closest('[data-comm-upgrade]')) {
         window.ExamLog.App.openPricingModal();
         return;
@@ -260,7 +341,13 @@
 
       const likeBtn = e.target.closest('[data-like-post]');
       if (likeBtn) {
-        Store.CommunityAPI.toggleLike(viewingTrackId, likeBtn.dataset.likePost);
+        const pid = likeBtn.dataset.likePost;
+        const isSeed = likeBtn.dataset.isSeed === '1';
+        if (isCloudLive && !isSeed && Firebase && Firebase.getCurrentUser()) {
+          try { await Firebase.toggleCommunityLike(pid); } catch {}
+        } else {
+          Store.CommunityAPI.toggleLike(viewingTrackId, pid);
+        }
         return;
       }
 
@@ -279,30 +366,58 @@
       const delPostBtn = e.target.closest('[data-del-post]');
       if (delPostBtn) {
         if (!confirm('작성한 글을 삭제할까요?')) return;
-        Store.CommunityAPI.deletePost(viewingTrackId, delPostBtn.dataset.delPost);
-        window.ExamLog.App.showToast('글을 삭제했습니다.');
+        const pid = delPostBtn.dataset.delPost;
+        const isSeed = delPostBtn.dataset.isSeed === '1';
+        if (isCloudLive && !isSeed && Firebase) {
+          try {
+            await Firebase.deleteCommunityPost(pid);
+            window.ExamLog.App.showToast('글을 삭제했습니다.');
+          } catch {}
+        } else {
+          Store.CommunityAPI.deletePost(viewingTrackId, pid);
+          window.ExamLog.App.showToast('글을 삭제했습니다.');
+        }
         return;
       }
 
       const delCmtBtn = e.target.closest('[data-del-comment]');
       if (delCmtBtn) {
-        Store.CommunityAPI.deleteComment(
-          viewingTrackId,
-          delCmtBtn.dataset.parentPost,
-          delCmtBtn.dataset.delComment
-        );
+        const pid = delCmtBtn.dataset.parentPost;
+        const cid = delCmtBtn.dataset.delComment;
+        const isSeed = delCmtBtn.dataset.isSeed === '1';
+        if (isCloudLive && !isSeed && Firebase) {
+          try { await Firebase.deleteCommunityComment(pid, cid); } catch {}
+        } else {
+          Store.CommunityAPI.deleteComment(viewingTrackId, pid, cid);
+        }
       }
     });
 
-    postList.addEventListener('submit', (e) => {
+    postList.addEventListener('submit', async (e) => {
       const form = e.target.closest('[data-comment-form]');
       if (!form) return;
       e.preventDefault();
       const postId = form.dataset.commentForm;
+      const isSeed = form.dataset.isSeed === '1';
       const input = form.querySelector('input');
       const text = input.value.trim();
       if (!text) return;
       commentOpenState.set(postId, true);
+
+      if (isCloudLive && !isSeed && Firebase && Firebase.getCurrentUser()) {
+        try {
+          await Firebase.addCommunityComment(postId, {
+            author: state.profile.nickname || '수험생',
+            authorTier: Store.getTier(),
+            text
+          });
+          input.value = '';
+        } catch {
+          window.ExamLog.App.showToast('댓글 저장에 실패했습니다.');
+        }
+        return;
+      }
+
       Store.CommunityAPI.addComment(viewingTrackId, postId, text);
     });
   }

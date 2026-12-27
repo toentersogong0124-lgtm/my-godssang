@@ -1,0 +1,330 @@
+(function () {
+  'use strict';
+
+  window.ExamLog = window.ExamLog || {};
+
+  const FIREBASE_CONFIG = {
+    apiKey: 'AIzaSyBPOKtlr8FDR_qd69w689mo7lqfwDoDFFA',
+    authDomain: 'god-life-ec5b2.firebaseapp.com',
+    projectId: 'god-life-ec5b2',
+    storageBucket: 'god-life-ec5b2.firebasestorage.app',
+    messagingSenderId: '355727898124',
+    appId: '1:355727898124:web:318655205848804a672029',
+    measurementId: 'G-3HG3XPQGG6'
+  };
+
+  let app = null;
+  let auth = null;
+  let db = null;
+  let initialized = false;
+
+  function init() {
+    if (initialized) return true;
+    if (typeof window.firebase === 'undefined') {
+      return false;
+    }
+    try {
+      app = window.firebase.apps && window.firebase.apps.length > 0
+        ? window.firebase.app()
+        : window.firebase.initializeApp(FIREBASE_CONFIG);
+      auth = window.firebase.auth();
+      db = window.firebase.firestore();
+      initialized = true;
+      return true;
+    } catch (err) {
+      console.error('Firebase init failed:', err);
+      return false;
+    }
+  }
+
+  function isReady() {
+    return initialized || init();
+  }
+
+  function getAuth() {
+    if (!isReady()) return null;
+    return auth;
+  }
+
+  function getDb() {
+    if (!isReady()) return null;
+    return db;
+  }
+
+  function getCurrentUser() {
+    const a = getAuth();
+    return a ? a.currentUser : null;
+  }
+
+  function mapAuthError(err) {
+    const code = err && err.code ? err.code : '';
+    if (code === 'auth/operation-not-allowed') {
+      return 'Firebase 콘솔 → Authentication → Sign-in method에서 Google 로그인을 활성화해 주세요.';
+    }
+    if (code === 'auth/unauthorized-domain') {
+      return `Firebase 콘솔 → Authentication → Settings → 승인된 도메인에 "${location.hostname}"을 추가해 주세요.`;
+    }
+    if (code === 'auth/popup-closed-by-user' || code === 'auth/cancelled-popup-request') {
+      return 'Google 로그인 창이 닫혔습니다. 다시 눌러 진행해 주세요.';
+    }
+    if (code === 'auth/popup-blocked') {
+      return '브라우저 팝업이 차단되었습니다. 팝업 허용 후 다시 시도해 주세요.';
+    }
+    return `Google 로그인 오류: ${(err && err.message) || '다시 시도해 주세요.'}`;
+  }
+
+  async function signInWithGooglePopup() {
+    const a = getAuth();
+    if (!a) {
+      return { ok: false, error: 'Firebase SDK를 불러오지 못했습니다. 인터넷 연결을 확인해 주세요.' };
+    }
+    try {
+      const provider = new window.firebase.auth.GoogleAuthProvider();
+      provider.setCustomParameters({ prompt: 'select_account' });
+      const result = await a.signInWithPopup(provider);
+      const user = result.user;
+      return {
+        ok: true,
+        user: {
+          uid: user.uid,
+          email: user.email || '',
+          name: user.displayName || (user.email ? user.email.split('@')[0] : '갓생러'),
+          photoURL: user.photoURL || ''
+        }
+      };
+    } catch (err) {
+      return { ok: false, error: mapAuthError(err), code: err && err.code };
+    }
+  }
+
+  async function signOut() {
+    const a = getAuth();
+    if (!a) return;
+    try {
+      await a.signOut();
+    } catch {
+      // ignore
+    }
+  }
+
+  function onAuthStateChanged(callback) {
+    const a = getAuth();
+    if (!a) return () => {};
+    return a.onAuthStateChanged((user) => {
+      if (user) {
+        callback({
+          uid: user.uid,
+          email: user.email || '',
+          name: user.displayName || (user.email ? user.email.split('@')[0] : '갓생러'),
+          photoURL: user.photoURL || ''
+        });
+      } else {
+        callback(null);
+      }
+    });
+  }
+
+  // ================= FIRESTORE: REAL-TIME COMMUNITY =================
+  function subscribeCommunity(trackId, onData, onError) {
+    const firestore = getDb();
+    if (!firestore) return () => {};
+
+    return firestore
+      .collection('community_posts')
+      .where('trackId', '==', trackId)
+      .onSnapshot(
+        (snap) => {
+          const list = [];
+          snap.forEach((doc) => {
+            const data = doc.data() || {};
+            const me = getCurrentUser();
+            const uid = me ? me.uid : null;
+            const likedBy = Array.isArray(data.likedBy) ? data.likedBy : [];
+            const comments = Array.isArray(data.comments)
+              ? data.comments.map((c) => ({
+                  ...c,
+                  isMine: Boolean(uid && c.authorUid === uid)
+                }))
+              : [];
+
+            list.push({
+              id: doc.id,
+              trackId: data.trackId,
+              author: data.author || '수험생',
+              authorUid: data.authorUid || '',
+              authorTier: data.authorTier || 'free',
+              category: data.category || 'free',
+              content: data.content || '',
+              studyBadge: data.studyBadge || '',
+              likes: likedBy.length,
+              likedBy,
+              likedByMe: Boolean(uid && likedBy.includes(uid)),
+              isMine: Boolean(uid && data.authorUid === uid),
+              createdAt: typeof data.createdAt === 'number' ? data.createdAt : Date.now(),
+              comments
+            });
+          });
+          list.sort((a, b) => b.createdAt - a.createdAt);
+          onData(list);
+        },
+        (err) => {
+          if (onError) onError(err);
+        }
+      );
+  }
+
+  async function addCommunityPost(trackId, { author, authorTier, category, content, studyBadge }) {
+    const firestore = getDb();
+    const me = getCurrentUser();
+    if (!firestore || !me) throw new Error('로그인이 필요합니다.');
+
+    const docRef = await firestore.collection('community_posts').add({
+      trackId,
+      author: author || me.displayName || '수험생',
+      authorUid: me.uid,
+      authorTier: authorTier || 'free',
+      category: category || 'free',
+      content: content.trim(),
+      studyBadge: studyBadge || '',
+      likedBy: [],
+      comments: [],
+      createdAt: Date.now()
+    });
+    return docRef.id;
+  }
+
+  async function deleteCommunityPost(postId) {
+    const firestore = getDb();
+    if (!firestore) return;
+    await firestore.collection('community_posts').doc(postId).delete();
+  }
+
+  async function toggleCommunityLike(postId) {
+    const firestore = getDb();
+    const me = getCurrentUser();
+    if (!firestore || !me) throw new Error('로그인이 필요합니다.');
+
+    const ref = firestore.collection('community_posts').doc(postId);
+    await firestore.runTransaction(async (tx) => {
+      const snap = await tx.get(ref);
+      if (!snap.exists) return;
+      const data = snap.data() || {};
+      const likedBy = Array.isArray(data.likedBy) ? [...data.likedBy] : [];
+      const idx = likedBy.indexOf(me.uid);
+      if (idx >= 0) likedBy.splice(idx, 1);
+      else likedBy.push(me.uid);
+      tx.update(ref, { likedBy });
+    });
+  }
+
+  async function addCommunityComment(postId, { author, authorTier, text }) {
+    const firestore = getDb();
+    const me = getCurrentUser();
+    if (!firestore || !me) throw new Error('로그인이 필요합니다.');
+
+    const ref = firestore.collection('community_posts').doc(postId);
+    const commentObj = {
+      id: window.ExamLog.DateUtils.uid('cmt'),
+      author: author || me.displayName || '수험생',
+      authorUid: me.uid,
+      authorTier: authorTier || 'free',
+      text: text.trim(),
+      createdAt: Date.now()
+    };
+
+    await firestore.runTransaction(async (tx) => {
+      const snap = await tx.get(ref);
+      if (!snap.exists) return;
+      const data = snap.data() || {};
+      const comments = Array.isArray(data.comments) ? [...data.comments] : [];
+      comments.push(commentObj);
+      tx.update(ref, { comments });
+    });
+  }
+
+  async function deleteCommunityComment(postId, commentId) {
+    const firestore = getDb();
+    const me = getCurrentUser();
+    if (!firestore || !me) return;
+
+    const ref = firestore.collection('community_posts').doc(postId);
+    await firestore.runTransaction(async (tx) => {
+      const snap = await tx.get(ref);
+      if (!snap.exists) return;
+      const data = snap.data() || {};
+      const comments = (Array.isArray(data.comments) ? data.comments : []).filter(
+        (c) => !(c.id === commentId && c.authorUid === me.uid)
+      );
+      tx.update(ref, { comments });
+    });
+  }
+
+  // ================= FIRESTORE: REAL WEEKLY RANKING =================
+  async function syncWeeklyScore({ weekStartKey, trackId, subjectId, nickname, seconds }) {
+    const firestore = getDb();
+    const me = getCurrentUser();
+    if (!firestore || !me || !subjectId) return;
+
+    const bucketKey = `${weekStartKey}__${subjectId}`;
+    const docId = `${bucketKey}__${me.uid}`;
+    try {
+      await firestore.collection('weekly_scores').doc(docId).set({
+        bucketKey,
+        weekStartKey,
+        trackId,
+        subjectId,
+        uid: me.uid,
+        nickname: nickname || me.displayName || '수험생',
+        seconds: Math.max(0, Math.floor(seconds || 0)),
+        updatedAt: Date.now()
+      }, { merge: true });
+    } catch {
+      // Ignore quietly if Firestore rules are not yet opened
+    }
+  }
+
+  async function fetchWeeklyScores(weekStartKey, subjectId) {
+    const firestore = getDb();
+    if (!firestore) return null;
+    try {
+      const bucketKey = `${weekStartKey}__${subjectId}`;
+      const snap = await firestore
+        .collection('weekly_scores')
+        .where('bucketKey', '==', bucketKey)
+        .get();
+      const rows = [];
+      snap.forEach((doc) => {
+        const d = doc.data() || {};
+        if (d.seconds > 0) {
+          rows.push({
+            id: d.uid || doc.id,
+            uid: d.uid || '',
+            nickname: d.nickname || '수험생',
+            seconds: d.seconds || 0,
+            isReal: true
+          });
+        }
+      });
+      return rows;
+    } catch {
+      return null;
+    }
+  }
+
+  window.ExamLog.Firebase = {
+    init,
+    isReady,
+    getCurrentUser,
+    signInWithGooglePopup,
+    signOut,
+    onAuthStateChanged,
+    subscribeCommunity,
+    addCommunityPost,
+    deleteCommunityPost,
+    toggleCommunityLike,
+    addCommunityComment,
+    deleteCommunityComment,
+    syncWeeklyScore,
+    fetchWeeklyScores
+  };
+})();
