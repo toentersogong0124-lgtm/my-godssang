@@ -94,9 +94,9 @@
     if (!a) {
       return { ok: false, error: 'Firebase SDK를 불러오지 못했습니다. 인터넷 연결을 확인해 주세요.' };
     }
+    const provider = new window.firebase.auth.GoogleAuthProvider();
+    provider.setCustomParameters({ prompt: 'select_account' });
     try {
-      const provider = new window.firebase.auth.GoogleAuthProvider();
-      provider.setCustomParameters({ prompt: 'select_account' });
       const result = await a.signInWithPopup(provider);
       const user = result.user;
       return {
@@ -110,7 +110,16 @@
         }
       };
     } catch (err) {
-      return { ok: false, error: mapAuthError(err, 'Google'), code: err && err.code };
+      const code = err && err.code ? err.code : '';
+      if (code === 'auth/popup-blocked' || code === 'auth/operation-not-supported-in-this-environment') {
+        try {
+          await a.signInWithRedirect(provider);
+          return { ok: false, redirecting: true, error: 'Google 로그인 페이지로 이동 중입니다...' };
+        } catch (redirErr) {
+          return { ok: false, error: mapAuthError(redirErr, 'Google'), code: redirErr && redirErr.code };
+        }
+      }
+      return { ok: false, error: mapAuthError(err, 'Google'), code };
     }
   }
 
@@ -119,11 +128,11 @@
     if (!a) {
       return { ok: false, error: 'Firebase SDK를 불러오지 못했습니다. 인터넷 연결을 확인해 주세요.' };
     }
+    const provider = new window.firebase.auth.OAuthProvider('apple.com');
+    provider.addScope('email');
+    provider.addScope('name');
+    provider.setCustomParameters({ locale: 'ko' });
     try {
-      const provider = new window.firebase.auth.OAuthProvider('apple.com');
-      provider.addScope('email');
-      provider.addScope('name');
-      provider.setCustomParameters({ locale: 'ko' });
       const result = await a.signInWithPopup(provider);
       const user = result.user;
       return {
@@ -137,7 +146,30 @@
         }
       };
     } catch (err) {
-      return { ok: false, error: mapAuthError(err, 'Apple'), code: err && err.code };
+      const code = err && err.code ? err.code : '';
+      if (code === 'auth/popup-blocked' || code === 'auth/operation-not-supported-in-this-environment') {
+        try {
+          await a.signInWithRedirect(provider);
+          return { ok: false, redirecting: true, error: 'Apple 로그인 페이지로 이동 중입니다...' };
+        } catch (redirErr) {
+          return { ok: false, error: mapAuthError(redirErr, 'Apple'), code: redirErr && redirErr.code };
+        }
+      }
+      return { ok: false, error: mapAuthError(err, 'Apple'), code };
+    }
+  }
+
+  async function resolveRedirectResult() {
+    const a = getAuth();
+    if (!a) return null;
+    try {
+      const res = await a.getRedirectResult();
+      if (res && res.user) {
+        return { ok: true, user: res.user };
+      }
+      return null;
+    } catch (err) {
+      return { ok: false, error: mapAuthError(err, 'Google/Apple') };
     }
   }
 
@@ -439,6 +471,7 @@
     getCurrentUser,
     signInWithGooglePopup,
     signInWithApplePopup,
+    resolveRedirectResult,
     signOut,
     onAuthStateChanged,
     subscribeCommunity,

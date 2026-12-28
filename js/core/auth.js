@@ -37,6 +37,18 @@
     const Store = window.ExamLog.Store;
     if (!Firebase || !Firebase.isReady()) return;
 
+    Firebase.resolveRedirectResult().then((res) => {
+      if (res && !res.ok && res.error && window.ExamLog.App) {
+        const errEl = document.getElementById('landingAuthError');
+        if (errEl) {
+          errEl.textContent = res.error;
+          errEl.style.display = 'block';
+        } else {
+          window.ExamLog.App.showToast(res.error);
+        }
+      }
+    });
+
     Firebase.onAuthStateChanged(async (user) => {
       const state = Store.getState();
       if (user) {
