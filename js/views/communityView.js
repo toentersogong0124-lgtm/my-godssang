@@ -16,6 +16,10 @@
   let composerCategory = 'free';
   let draftPostText = '';
   const commentOpenState = new Map();
+  // Admin AI political/defamation moderation scan results: Map<key, { category, severity, reason, type, postId, commentId, isSeed }>
+  let moderationFlags = new Map();
+  let isScanningModeration = false;
+  let lastModerationSummary = '';
 
   // AI-verified study photo draft state
   let photoDraft = {
@@ -84,6 +88,21 @@
       throw new Error(payload.error || `AI 사진 판별 요청에 실패했습니다 (${res.status}).`);
     }
     return payload;
+  }
+
+  async function moderateItemsWithApi(items) {
+    try {
+      const res = await fetch('/api/moderate-comment', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ items })
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok || !data.ok) return null;
+      return data;
+    } catch {
+      return null;
+    }
   }
 
   function ensureCloudSubscription(trackId) {
@@ -230,6 +249,27 @@
       </div>
 
       <div class="community-layout">
+        ${isAdmin ? `
+          <div class="admin-mod-bar">
+            <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
+              <span class="badge badge-admin">🛡️ 관리자 자동 감시</span>
+              <span style="font-size:12.5px; color:var(--text-secondary);">
+                ${lastModerationSummary || '정치적 선동·상대방 비방·욕설 게시글/댓글을 원클릭으로 감지하고 즉시 삭제할 수 있습니다.'}
+              </span>
+            </div>
+            <div style="display:flex; align-items:center; gap:6px; flex-wrap:wrap;">
+              <button type="button" class="btn btn-secondary btn-sm" id="adminScanModerationBtn" ${isScanningModeration ? 'disabled' : ''}>
+                ${isScanningModeration ? '🔍 점검 중...' : '🔍 정치·비방 댓글 점검'}
+              </button>
+              ${moderationFlags.size > 0 ? `
+                <button type="button" class="btn btn-danger btn-sm" id="adminPurgeFlaggedBtn">
+                  🗑️ 감지된 ${moderationFlags.size}건 즉시 일괄 삭제
+                </button>
+              ` : ''}
+            </div>
+          </div>
+        ` : ''}
+
         <!-- TRACK LOUNGE + PRIVATE STUDY ROOM SWITCHER -->
         <div style="display:flex; align-items:center; justify-content:space-between; gap:10px; flex-wrap:wrap;">
           <div class="chip-bar" id="communityTrackChips" aria-label="분류별 커뮤니티 전환">
@@ -328,9 +368,10 @@
               : comments.length > 0;
             const isSeedPost = String(post.id).startsWith('seed_');
             const showPostAdminBadge = Boolean(post.isAdminAuthor || (post.isMine && isAdmin));
+            const postFlag = isAdmin ? moderationFlags.get(`post:${post.id}`) : null;
 
             return `
-              <article class="card post-card" data-post-id="${post.id}">
+              <article class="card post-card ${postFlag ? 'is-flagged-card' : ''}" data-post-id="${post.id}">
                 <div class="post-head">
                   <div class="post-author-row">
                     <span class="post-avatar">${post.authorPhoto ? `<img src="${escapeHtml(post.authorPhoto)}" alt="프로필" />` : escapeHtml((post.author || '?').slice(0, 1))}</span>
@@ -339,6 +380,7 @@
                     ${post.authorTier === 'lifetime' ? '<span class="badge badge-gold">👑 평생 회원</span>' : ''}
                     <span class="badge ${catMeta.badgeClass}">${catMeta.label}</span>
                     ${post.studyBadge ? `<span class="badge badge-emerald mono">⏱ ${escapeHtml(post.studyBadge)}</span>` : ''}
+                    ${postFlag ? `<span class="badge badge-danger-solid">⚠️ ${escapeHtml(postFlag.category)}</span>` : ''}
                   </div>
                   <div style="display:flex; align-items:center; gap:6px; flex-wrap:wrap;">
                     <span class="post-time">${DateUtils.formatRelativeTime(post.createdAt)}</span>
@@ -346,6 +388,8 @@
                     ${(post.isMine || isAdmin) ? `<button type="button" class="btn btn-secondary btn-sm" data-del-post="${post.id}" data-is-seed="${isSeedPost ? '1' : '0'}" style="padding:2px 8px; color:var(--danger-text);">${!post.isMine && isAdmin ? '관리자 삭제' : '삭제'}</button>` : ''}
                   </div>
                 </div>
+
+                ${postFlag ? `<div class="flagged-reason-line">⚠️ 감지 사유: ${escapeHtml(postFlag.reason)}</div>` : ''}
 
                 <div class="post-content">${escapeHtml(post.content)}</div>
 
@@ -377,18 +421,21 @@
                   <div class="comments-box">
                     ${comments.map((c) => {
                       const showCmtAdminBadge = Boolean(c.isAdminAuthor || (c.isMine && isAdmin));
+                      const cmtFlag = isAdmin ? moderationFlags.get(`cmt:${post.id}:${c.id}`) : null;
                       return `
-                        <div class="comment-item">
+                        <div class="comment-item ${cmtFlag ? 'is-flagged-comment' : ''}">
                           <div>
                             <span class="comment-author">${escapeHtml(c.author)}</span>
                             ${showCmtAdminBadge ? '<span class="badge badge-admin" style="margin-right:5px; font-size:10px;">🛡️ 관리자</span>' : ''}
                             ${c.authorTier === 'lifetime' ? '<span class="badge badge-gold" style="margin-right:5px; font-size:10px;">👑 평생</span>' : ''}
+                            ${cmtFlag ? `<span class="badge badge-danger-solid" style="margin-right:5px; font-size:10px;">⚠️ ${escapeHtml(cmtFlag.category)}</span>` : ''}
                             <span class="comment-text">${escapeHtml(c.text)}</span>
+                            ${cmtFlag ? `<div style="font-size:11px; color:var(--danger-text); margin-top:2px;">사유: ${escapeHtml(cmtFlag.reason)}</div>` : ''}
                           </div>
                           <div style="display:flex; align-items:center; gap:5px; flex-shrink:0;">
                             <span class="post-time">${DateUtils.formatRelativeTime(c.createdAt)}</span>
-                            ${isAdmin && !c.isMine ? `<button type="button" class="post-act-btn" data-ban-user-uid="${escapeHtml(c.authorUid || '')}" data-ban-user-email="${escapeHtml(c.authorEmail || '')}" data-ban-user-name="${escapeHtml(c.author || '')}" style="padding:1px 6px; font-size:11px; color:var(--danger-text);" title="회원 자격 박탈">박탈</button>` : ''}
-                            ${(c.isMine || isAdmin) ? `<button type="button" class="post-act-btn" data-del-comment="${c.id}" data-parent-post="${post.id}" data-is-seed="${isSeedPost ? '1' : '0'}" style="padding:1px 6px; color:var(--danger-text);" title="댓글 삭제">×</button>` : ''}
+                            ${isAdmin && !c.isMine ? `<button type="button" class="post-act-btn" data-ban-user-uid="${escapeHtml(c.authorUid || '')}" data-ban-user-email="${escapeHtml(c.authorEmail || '')}" data-ban-user-name="${escapeHtml(c.author || '')}" style="padding:2px 6px; font-size:11px; color:var(--danger-text);" title="회원 자격 박탈">박탈</button>` : ''}
+                            ${(c.isMine || isAdmin) ? `<button type="button" class="post-act-btn" data-del-comment="${c.id}" data-parent-post="${post.id}" data-is-seed="${isSeedPost ? '1' : '0'}" style="padding:2px 7px; font-size:11.5px; color:var(--danger-text); font-weight:700;" title="댓글 삭제">${!c.isMine && isAdmin ? '관리자 삭제' : '×'}</button>` : ''}
                           </div>
                         </div>
                       `;
@@ -406,6 +453,100 @@
         </div>
       </div>
     `;
+
+    // Admin AI political/defamation scan & bulk purge
+    const scanBtn = container.querySelector('#adminScanModerationBtn');
+    if (scanBtn && isAdmin) {
+      scanBtn.addEventListener('click', async () => {
+        const scanItems = [];
+        allPosts.forEach((p) => {
+          const isSeed = String(p.id).startsWith('seed_');
+          scanItems.push({ id: `post:${p.id}`, text: p.content, meta: { type: 'post', postId: p.id, isSeed } });
+          (p.comments || []).forEach((c) => {
+            scanItems.push({
+              id: `cmt:${p.id}:${c.id}`,
+              text: c.text,
+              meta: { type: 'comment', postId: p.id, commentId: c.id, isSeed }
+            });
+          });
+        });
+
+        if (scanItems.length === 0) {
+          window.ExamLog.App.showToast('점검할 게시글·댓글이 없습니다.');
+          return;
+        }
+
+        isScanningModeration = true;
+        render(container);
+
+        const modRes = await moderateItemsWithApi(scanItems.map(({ id, text }) => ({ id, text })));
+        isScanningModeration = false;
+        moderationFlags = new Map();
+
+        if (!modRes) {
+          lastModerationSummary = '점검 API 호출에 실패했습니다. 잠시 후 다시 시도해 주세요.';
+          render(container);
+          return;
+        }
+
+        const metaById = new Map(scanItems.map((x) => [x.id, x.meta]));
+        (modRes.results || []).forEach((r) => {
+          if (r.flagged && metaById.has(r.id)) {
+            const meta = metaById.get(r.id);
+            moderationFlags.set(r.id, { ...r, ...meta });
+            if (meta.type === 'comment') commentOpenState.set(meta.postId, true);
+          }
+        });
+
+        const modeText = modRes.mode === 'ai_hybrid' ? 'AI+규칙 정밀 점검' : '한국어 정치·비방 규칙 점검';
+        lastModerationSummary = moderationFlags.size > 0
+          ? `[${modeText}] 정치·비방 의심 항목 ${moderationFlags.size}건이 감지되었습니다.`
+          : `[${modeText}] 현재 게시판에서 정치·비방 의심 댓글이 발견되지 않았습니다.`;
+        window.ExamLog.App.showToast(lastModerationSummary);
+        render(container);
+      });
+    }
+
+    const purgeBtn = container.querySelector('#adminPurgeFlaggedBtn');
+    if (purgeBtn && isAdmin) {
+      purgeBtn.addEventListener('click', async () => {
+        if (moderationFlags.size === 0) return;
+        if (!confirm(`감지된 정치·비방 의심 항목 ${moderationFlags.size}건을 관리자 권한으로 모두 즉시 삭제할까요?`)) return;
+
+        let deletedCount = 0;
+        const targets = Array.from(moderationFlags.values());
+        // Delete comments first, then posts
+        const cmtTargets = targets.filter((t) => t.type === 'comment');
+        const postTargets = targets.filter((t) => t.type === 'post');
+
+        for (const t of cmtTargets) {
+          try {
+            if (isCloudLive && !t.isSeed && Firebase) {
+              await Firebase.deleteCommunityComment(t.postId, t.commentId);
+            } else {
+              Store.CommunityAPI.deleteComment(viewingTrackId, t.postId, t.commentId);
+            }
+            deletedCount += 1;
+          } catch {}
+        }
+
+        for (const t of postTargets) {
+          try {
+            if (isCloudLive && !t.isSeed && Firebase) {
+              await Firebase.deleteCommunityPost(t.postId);
+            } else {
+              Store.CommunityAPI.deletePost(viewingTrackId, t.postId);
+            }
+            deletedCount += 1;
+          } catch {}
+        }
+
+        moderationFlags = new Map();
+        lastModerationSummary = `관리자 권한으로 정치·비방 항목 ${deletedCount}건을 삭제 완료했습니다.`;
+        window.ExamLog.App.showToast(lastModerationSummary);
+        render(container);
+      });
+    }
 
     // Track switcher
     container.querySelector('#communityTrackChips').addEventListener('click', (e) => {
@@ -546,6 +687,20 @@
         const submitBtn = container.querySelector('#communitySubmitBtn');
         const content = textarea.value.trim();
         if (!content) return;
+
+        // Pre-submit political/defamation guard for non-admin users
+        if (!isAdmin) {
+          submitBtn.disabled = true;
+          const modCheck = await moderateItemsWithApi([{ id: 'new_post', text: content }]);
+          const hit = modCheck && modCheck.results && modCheck.results[0];
+          if (hit && hit.flagged) {
+            submitBtn.disabled = false;
+            window.ExamLog.App.showToast(`⛔ 등록 차단 (${hit.category}): ${hit.reason}`);
+            return;
+          }
+          submitBtn.disabled = false;
+        }
+
         const attach = container.querySelector('#attachStudyBadgeChk').checked;
         const verifiedImageUrl = photoDraft.status === 'approved' ? photoDraft.dataUrl : '';
         const verifiedLabel = photoDraft.status === 'approved' ? (photoDraft.category || '공부 인증') : '';
@@ -707,6 +862,17 @@
       const input = form.querySelector('input');
       const text = input.value.trim();
       if (!text) return;
+
+      // Pre-submit political/defamation guard for non-admin users
+      if (!isAdmin) {
+        const modCheck = await moderateItemsWithApi([{ id: 'new_cmt', text }]);
+        const hit = modCheck && modCheck.results && modCheck.results[0];
+        if (hit && hit.flagged) {
+          window.ExamLog.App.showToast(`⛔ 댓글 등록 차단 (${hit.category}): ${hit.reason}`);
+          return;
+        }
+      }
+
       commentOpenState.set(postId, true);
 
       if (isCloudLive && !isSeed && Firebase && Firebase.getCurrentUser()) {

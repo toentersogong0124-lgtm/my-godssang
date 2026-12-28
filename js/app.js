@@ -392,7 +392,7 @@
             </div>
             <div class="pricing-price mono">8,000원 <span>/ 년</span></div>
             <p style="font-size:12px; color:var(--text-secondary); margin-top:6px;">
-              광고 전면 제거 · <strong>과목별 세부과목 3개 &amp; 소목차 5개 설정</strong> · 커스텀 트랙 무제한 · 다크모드/뱃지 · 월간/연간 통계 · CSV 리포트 · 비공개 스터디 방
+              광고 전면 제거 · <strong>AI 공부계획 실시간 평가</strong> · <strong>과목별 세부과목 3개 &amp; 소목차 5개</strong> · 커스텀 트랙 무제한 · 다크모드/뱃지 · 월간/연간 통계 · CSV 리포트
             </p>
           </div>
           <button type="button" class="btn btn-primary" data-select-tier="annual" ${tier === 'annual' ? 'disabled' : ''}>
@@ -438,9 +438,9 @@
               <td>· <strong>과목별 세부과목 최대 3개 &amp; 소목차 최대 5개 계층 설정</strong><br />&nbsp;&nbsp;<span style="font-size:11.5px; color:var(--text-muted);">(예: 회계학 → 중급회계·고급회계·원가회계 → 단원별 소목차 5개 진도 체크)</span><br />· <strong>커스텀 트랙 무제한 생성</strong><br />· 프리미엄 테마 / 다크모드 / 닉네임 꾸미기 뱃지</td>
             </tr>
             <tr>
-              <td>통계·데이터</td>
+              <td>통계·AI 분석</td>
               <td>· 오늘 / 최근 7일 공부 통계만 열람</td>
-              <td>· <strong>월간·연간 전체 누적 통계 &amp; 과목별 집중도 분석</strong><br />· 공부 기록 CSV 리포트 내보내기</td>
+              <td>· <strong>AI 공부계획 실시간 평가 &amp; 추천 계획 바로 추가 (일간/주간)</strong><br />· <strong>월간·연간 전체 누적 통계 &amp; 과목별 집중도 분석</strong><br />· 공부 기록 CSV 리포트 내보내기</td>
             </tr>
             <tr>
               <td>소셜·편의</td>
@@ -1053,7 +1053,7 @@
         swRefreshing = true;
         window.location.reload();
       });
-      navigator.serviceWorker.register('./sw.js?v=20261228h').then((reg) => {
+      navigator.serviceWorker.register('./sw.js?v=20261228i').then((reg) => {
         reg.update().catch(() => {});
       }).catch(() => {});
     }

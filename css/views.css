@@ -488,6 +488,151 @@
   align-items: center;
 }
 
+/* ================= PRO AI STUDY PLAN EVALUATION ================= */
+.ai-eval-card {
+  padding: 16px 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  border-color: var(--accent-border);
+}
+
+.ai-eval-result {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding-top: 10px;
+  border-top: 1px solid var(--border);
+}
+
+.ai-eval-summary-row {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  flex-wrap: wrap;
+}
+
+.ai-eval-score-box {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 6px;
+  padding: 8px 14px;
+  border-radius: var(--radius-md);
+  background: var(--accent-soft);
+  border: 1px solid var(--accent-border);
+  flex-shrink: 0;
+}
+
+.ai-eval-grade {
+  font-size: 20px;
+  font-weight: 900;
+  color: var(--accent);
+}
+
+.ai-eval-score {
+  font-size: 14px;
+  font-weight: 800;
+  color: var(--text-primary);
+}
+
+.ai-eval-cols {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 10px;
+}
+
+.ai-eval-col {
+  padding: 11px 13px;
+  border-radius: var(--radius-sm);
+  background: var(--bg-base);
+  border: 1px solid var(--border);
+}
+
+.ai-eval-ul {
+  margin-top: 6px;
+  padding-left: 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 12.5px;
+  color: var(--text-secondary);
+  line-height: 1.5;
+}
+
+.ai-actions-box {
+  padding: 11px 13px;
+  border-radius: var(--radius-sm);
+  background: var(--bg-elevated);
+  border: 1px solid var(--border);
+}
+
+.ai-actions-list {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+}
+
+.ai-action-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+  font-size: 12.5px;
+  color: var(--text-primary);
+  padding: 7px 10px;
+  border-radius: var(--radius-sm);
+  background: var(--bg-surface);
+  border: 1px solid var(--border);
+}
+
+/* ================= ADMIN POLITICAL / DEFAMATION MODERATION ================= */
+.admin-mod-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+  padding: 11px 14px;
+  border-radius: var(--radius-md);
+  background: var(--bg-surface);
+  border: 1.5px solid var(--accent-border);
+}
+
+.badge-danger-solid {
+  background: #e11d48;
+  color: #ffffff;
+  border: 1px solid #e11d48;
+  font-weight: 800;
+}
+
+.post-card.is-flagged-card {
+  border-color: #f43f5e;
+  box-shadow: 0 0 0 2px rgba(244, 63, 94, 0.14);
+}
+
+.flagged-reason-line {
+  padding: 6px 10px;
+  border-radius: var(--radius-sm);
+  background: var(--danger-soft);
+  color: var(--danger-text);
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.comment-item.is-flagged-comment {
+  padding: 8px 10px;
+  border-radius: var(--radius-sm);
+  background: var(--danger-soft);
+  border: 1px solid #fecdd3;
+}
+
+@media (max-width: 680px) {
+  .ai-eval-cols {
+    grid-template-columns: 1fr;
+  }
+}
+
 .legal-doc-body {
   display: flex;
   flex-direction: column;

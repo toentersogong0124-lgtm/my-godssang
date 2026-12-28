@@ -13,6 +13,150 @@
   let monthlyMonth = null;
   let selectedCalendarKey = null;
 
+  // Pro AI Study Plan evaluation cache & loading state
+  const aiEvalCache = new Map(); // key: 'daily:YYYY-MM-DD' | 'weekly:YYYY-MM-DD'
+  let aiEvalLoadingKey = null;
+
+  function renderAiPlanEvaluationCard(evalKey, scope) {
+    const Store = window.ExamLog.Store;
+    const { escapeHtml } = window.ExamLog.DateUtils;
+    const isPro = Store.isPro();
+    const isLoading = aiEvalLoadingKey === evalKey;
+    const cached = aiEvalCache.get(evalKey);
+
+    if (!isPro) {
+      return `
+        <div class="pro-lock-box" style="margin-bottom:14px;">
+          <div>
+            <div style="font-weight:700; font-size:13.5px; color:var(--text-primary);">🔒 AI 공부계획 실시간 평가 &amp; 추천 계획 바로 추가</div>
+            <div style="font-size:12px; color:var(--text-secondary); margin-top:2px;">
+              연간/평생 패스에서 AI가 내 ${scope === 'weekly' ? '주간' : '일간'} 공부계획·달성률·시간표·과목 밸런스를 평가하고 보완 계획을 체크리스트에 바로 추가해 줍니다.
+            </div>
+          </div>
+          <button type="button" class="btn btn-primary btn-sm" data-ai-eval-locked="1">유료 혜택 보기</button>
+        </div>
+      `;
+    }
+
+    return `
+      <section class="card ai-eval-card" style="margin-bottom:14px;">
+        <div class="planner-card-head" style="flex-wrap:wrap; gap:10px;">
+          <div>
+            <div style="display:flex; align-items:center; gap:7px; flex-wrap:wrap;">
+              <span class="badge badge-indigo">✦ AI 학습 코치</span>
+              <h2 class="planner-card-title">${scope === 'weekly' ? '주간' : '일간'} 공부계획 AI 평가</h2>
+              ${cached && cached.mode === 'ai' ? '<span class="badge badge-emerald">Gemini AI 실시간</span>' : ''}
+              ${cached && cached.mode === 'fallback' ? '<span class="badge badge-amber">스마트 기본 진단</span>' : ''}
+            </div>
+            <p class="section-subtitle">작성한 계획·달성률·24시간 시간표·과목별 공부시간을 API로 분석해 점수와 개선 액션을 제안합니다.</p>
+          </div>
+          <button type="button" class="btn btn-primary btn-sm" id="runAiPlanEvalBtn" data-eval-scope="${scope}" data-eval-key="${evalKey}" ${isLoading ? 'disabled' : ''}>
+            ${isLoading ? '🔍 AI 평가 분석 중...' : (cached ? '↻ 다시 AI 평가받기' : '✨ AI 공부계획 평가받기')}
+          </button>
+        </div>
+
+        ${cached && cached.evaluation ? `
+          <div class="ai-eval-result">
+            <div class="ai-eval-summary-row">
+              <div class="ai-eval-score-box">
+                <span class="ai-eval-grade">${escapeHtml(cached.evaluation.grade)}</span>
+                <span class="ai-eval-score mono">${cached.evaluation.score}점</span>
+              </div>
+              <div style="flex:1; min-width:200px;">
+                <div style="font-size:14px; font-weight:800; color:var(--text-primary); line-height:1.45;">
+                  ${escapeHtml(cached.evaluation.headline)}
+                </div>
+                ${cached.notice ? `<div style="font-size:11.5px; color:var(--warning-text); margin-top:4px;">※ ${escapeHtml(cached.notice)}</div>` : ''}
+              </div>
+            </div>
+
+            <div class="ai-eval-cols">
+              <div class="ai-eval-col">
+                <div class="field-label" style="color:var(--success-text);">👍 잘하고 있는 점</div>
+                <ul class="ai-eval-ul">
+                  ${(cached.evaluation.strengths || []).map((s) => `<li>${escapeHtml(s)}</li>`).join('')}
+                </ul>
+              </div>
+              <div class="ai-eval-col">
+                <div class="field-label" style="color:var(--accent);">🎯 보완하면 좋을 점</div>
+                <ul class="ai-eval-ul">
+                  ${(cached.evaluation.improvements || []).map((s) => `<li>${escapeHtml(s)}</li>`).join('')}
+                </ul>
+              </div>
+            </div>
+
+            ${Array.isArray(cached.evaluation.nextActions) && cached.evaluation.nextActions.length > 0 ? `
+              <div class="ai-actions-box">
+                <div class="field-label" style="margin-bottom:6px;">⚡ AI 추천 액션 — 클릭해 내 계획 체크리스트에 바로 추가</div>
+                <div class="ai-actions-list">
+                  ${cached.evaluation.nextActions.map((act, idx) => `
+                    <div class="ai-action-row">
+                      <span>${escapeHtml(act.text)} <strong class="mono" style="color:var(--text-muted); font-size:11.5px;">(${act.suggestedMin}분)</strong></span>
+                      <button type="button" class="btn btn-secondary btn-sm" data-apply-ai-action="${idx}">+ 계획에 바로 추가</button>
+                    </div>
+                  `).join('')}
+                </div>
+              </div>
+            ` : ''}
+          </div>
+        ` : ''}
+      </section>
+    `;
+  }
+
+  function bindAiPlanEvalEvents(bodyEl, rootContainer, { evalKey, scope, buildPayload, onApplyAction }) {
+    const lockedBtn = bodyEl.querySelector('[data-ai-eval-locked]');
+    if (lockedBtn) {
+      lockedBtn.addEventListener('click', () => {
+        window.ExamLog.App.openPricingModal();
+        window.ExamLog.App.showToast('AI 공부계획 평가는 유료 패스 전용 기능입니다.');
+      });
+      return;
+    }
+
+    const runBtn = bodyEl.querySelector('#runAiPlanEvalBtn');
+    if (runBtn) {
+      runBtn.addEventListener('click', async () => {
+        if (aiEvalLoadingKey) return;
+        aiEvalLoadingKey = evalKey;
+        render(rootContainer);
+        try {
+          const res = await fetch('/api/evaluate-study-plan', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(buildPayload())
+          });
+          const data = await res.json().catch(() => ({}));
+          if (!res.ok || !data.ok) {
+            throw new Error(data.error || `AI 평가 요청 실패 (${res.status})`);
+          }
+          aiEvalCache.set(evalKey, data);
+          window.ExamLog.App.showToast(
+            data.mode === 'ai'
+              ? `✦ Gemini AI 공부계획 평가 완료 (${data.evaluation.score}점)`
+              : `공부계획 진단 완료 (${data.evaluation.score}점)`
+          );
+        } catch (err) {
+          window.ExamLog.App.showToast(err.message || 'AI 공부계획 평가에 실패했습니다.');
+        } finally {
+          aiEvalLoadingKey = null;
+          render(rootContainer);
+        }
+      });
+    }
+
+    bodyEl.querySelectorAll('[data-apply-ai-action]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const cached = aiEvalCache.get(evalKey);
+        const idx = Number(btn.dataset.applyAiAction);
+        const act = cached && cached.evaluation && cached.evaluation.nextActions && cached.evaluation.nextActions[idx];
+        if (act && onApplyAction) {
+          onApplyAction(act);
+        }
+      });
+    });
+  }
+
   function ensureInitialized() {
     const DateUtils = window.ExamLog.DateUtils;
     const today = DateUtils.todayKey();
@@ -163,6 +307,8 @@
         </div>
       `}
 
+      ${renderAiPlanEvaluationCard(`daily:${dailyDateKey}`, 'daily')}
+
       <div class="daily-grid">
         <!-- LEFT: DAILY PLANS WITH % & CHECK -->
         <section class="card planner-card">
@@ -311,6 +457,42 @@
     `;
 
     // Bind daily events
+    bindAiPlanEvalEvents(bodyEl, rootContainer, {
+      evalKey: `daily:${dailyDateKey}`,
+      scope: 'daily',
+      buildPayload: () => {
+        const activeDday = Store.getActiveDday();
+        const ddayInfo = activeDday ? DateUtils.getDdayInfo(activeDday.targetDate) : null;
+        return {
+          scope: 'daily',
+          trackName: track.name,
+          dateLabel: DateUtils.formatDateDisplay(dailyDateKey),
+          ddayLabel: activeDday && ddayInfo ? `${ddayInfo.badge} (${activeDday.title})` : '',
+          todos: rec.todos.map((t) => ({ text: t.text, percent: clampPct(t.percent), done: Boolean(t.done) })),
+          subjectStats: subjects.map((s) => ({
+            name: s.name,
+            plannedMin: rec.subjectPlannedMin[s.id] || 0,
+            actualMin: Math.round(TimerEngine.getSubjectSecondsOnDate(dailyDateKey, s.id) / 60),
+            subTopics: Store.getSubjectHierarchy(s.id).map((ss) => {
+              const ch = Array.isArray(ss.chapters) ? ss.chapters : [];
+              return `${ss.name} (${ch.filter((c) => c.done).length}/${ch.length})`;
+            })
+          })),
+          timetableBlocks: dailyBlocks.map((b) => ({
+            title: b.title,
+            start: minsToHHMM(b.startMin),
+            end: minsToHHMM(b.endMin),
+            done: Boolean(b.done)
+          }))
+        };
+      },
+      onApplyAction: (act) => {
+        rec.todos.push({ id: DateUtils.uid('todo'), text: act.text, done: false, percent: 0 });
+        Store.save(true);
+        window.ExamLog.App.showToast(`'${act.text}' 계획을 오늘 체크리스트에 추가했습니다!`);
+      }
+    });
+
     bodyEl.querySelector('#toggleDailyTTBtn').addEventListener('click', () => {
       settings.showDailyTimetable = !settings.showDailyTimetable;
       Store.save(true);
@@ -573,6 +755,8 @@
         </div>
       </div>
 
+      ${renderAiPlanEvaluationCard(`weekly:${weeklyStartKey}`, 'weekly')}
+
       <section class="card weekly-card">
         <div class="planner-card-head">
           <div>
@@ -691,6 +875,53 @@
         render(rootContainer);
       });
     }
+
+    bindAiPlanEvalEvents(bodyEl, rootContainer, {
+      evalKey: `weekly:${weeklyStartKey}`,
+      scope: 'weekly',
+      buildPayload: () => {
+        const Tracks = window.ExamLog.Tracks;
+        const TimerEngine = window.ExamLog.TimerEngine;
+        const track = Tracks.getTrack(state.profile.trackId);
+        const allSubs = Store.getAllSubjectsForTrack(track.id);
+        const activeDday = Store.getActiveDday();
+        const ddayInfo = activeDday ? DateUtils.getDdayInfo(activeDday.targetDate) : null;
+        return {
+          scope: 'weekly',
+          trackName: track.name,
+          dateLabel: DateUtils.getWeekRangeLabel(weeklyStartKey),
+          ddayLabel: activeDday && ddayInfo ? `${ddayInfo.badge} (${activeDday.title})` : '',
+          todos: slots.filter((s) => s.text.trim()).map((s) => ({ text: s.text, percent: clampPct(s.percent), done: Boolean(s.done) })),
+          subjectStats: allSubs.map((s) => ({
+            name: s.name,
+            plannedMin: 0,
+            actualMin: Math.round(TimerEngine.getWeeklySubjectSeconds(weeklyStartKey, s.id) / 60),
+            subTopics: Store.getSubjectHierarchy(s.id).map((ss) => ss.name)
+          })),
+          timetableBlocks: weeklyBlocks.map((b) => ({
+            day: MON_TO_SUN[b.dayIndex] || '월',
+            title: b.title,
+            start: minsToHHMM(b.startMin),
+            end: minsToHHMM(b.endMin)
+          }))
+        };
+      },
+      onApplyAction: (act) => {
+        const emptyIdx = slots.findIndex((s) => !s.text.trim());
+        if (emptyIdx !== -1) {
+          slots[emptyIdx].text = act.text;
+          slots[emptyIdx].done = false;
+          slots[emptyIdx].percent = 0;
+          Store.save(true);
+          window.ExamLog.App.showToast(`주간 핵심 목표 ${emptyIdx + 1}번 칸에 추가했습니다!`);
+        } else {
+          const todayRec = Store.getDayRecord(DateUtils.todayKey());
+          todayRec.todos.push({ id: DateUtils.uid('todo'), text: act.text, done: false, percent: 0 });
+          Store.save(true);
+          window.ExamLog.App.showToast('주간 목표 5칸이 가득 차 오늘 일간 체크리스트에 추가했습니다!');
+        }
+      }
+    });
 
     const listEl = bodyEl.querySelector('#weeklySlotsList');
     listEl.addEventListener('click', (e) => {
