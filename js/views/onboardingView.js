@@ -254,7 +254,7 @@
 
       <div class="field-group">
         <div style="display:flex; align-items:center; justify-content:space-between; gap:8px; flex-wrap:wrap;">
-          <label class="field-label" style="margin:0;">트랙 &amp; 나만의 커리큘럼 (${Store.isPro() ? '커스텀 트랙 무제한' : `기본 트랙 자유 이용 · 커스텀 ${Store.getCustomTracks().length}/${Store.FREE_CUSTOM_TRACK_LIMIT}개`})</label>
+          <label class="field-label" style="margin:0;">트랙 변경 &amp; 나만의 커리큘럼 (${Store.isPro() ? '기본 트랙 자유 변경 · 커스텀 무제한' : `기본 트랙 언제든 변경 가능 · 커스텀 ${Store.getCustomTracks().length}/${Store.FREE_CUSTOM_TRACK_LIMIT}개`})</label>
           <div style="display:flex; gap:6px;">
             <button type="button" class="btn btn-primary btn-sm" id="settingsCreateCustomTrackBtn">+ 나만의 커리큘럼 만들기</button>
           </div>
@@ -265,7 +265,7 @@
               <div class="track-option-name" style="font-size:13.5px;">
                 <span>${escapeHtml(t.name)}</span>
                 <div style="display:flex; align-items:center; gap:4px;">
-                  ${t.isCustomTrack ? `<span class="badge badge-indigo" style="font-size:10px;">직접생성</span><button type="button" class="btn btn-danger btn-sm" data-del-custom-track="${t.id}" style="padding:1px 6px; font-size:11px;" title="커리큘럼 삭제">×</button>` : ''}
+                  ${t.isCustomTrack ? `<button type="button" class="btn btn-secondary btn-sm" data-edit-custom-track="${t.id}" style="padding:1px 6px; font-size:11px;" title="커리큘럼 이름 수정">수정</button><button type="button" class="btn btn-danger btn-sm" data-del-custom-track="${t.id}" style="padding:1px 6px; font-size:11px;" title="커리큘럼 삭제">×</button>` : ''}
                 </div>
               </div>
               <div class="track-option-desc" style="font-size:11.5px;">${escapeHtml(t.description)}</div>
@@ -476,6 +476,20 @@
     });
 
     body.querySelector('#settingsTrackGrid').addEventListener('click', (e) => {
+      const editCustomBtn = e.target.closest('[data-edit-custom-track]');
+      if (editCustomBtn) {
+        e.stopPropagation();
+        const cid = editCustomBtn.dataset.editCustomTrack;
+        const target = Tracks.getTrack(cid);
+        const nextName = prompt('커리큘럼 이름을 수정하세요:', target ? target.name : '');
+        if (nextName && nextName.trim()) {
+          Store.updateCustomTrack(cid, { name: nextName });
+          renderSettingsModal();
+          window.ExamLog.App.showToast('커리큘럼 이름을 수정했습니다.');
+        }
+        return;
+      }
+
       const delCustomBtn = e.target.closest('[data-del-custom-track]');
       if (delCustomBtn) {
         e.stopPropagation();

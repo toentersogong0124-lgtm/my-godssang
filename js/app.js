@@ -148,7 +148,7 @@
             </div>
             <div class="pricing-price mono">0원</div>
             <p style="font-size:12px; color:var(--text-secondary); margin-top:6px;">
-              타이머 무제한 · 커뮤니티 글·댓글 전면 무료 · 기본 트랙 · 기본 테마 2종 · 커스텀 2개 · 7일 통계
+              타이머 무제한 · 커뮤니티 글·댓글 전면 무료 · 기본 트랙 자유 변경 · 기본 테마 2종 · 커스텀 1개 · 7일 통계
             </p>
           </div>
           <button type="button" class="btn btn-secondary" data-select-tier="free" ${tier === 'free' ? 'disabled' : ''}>
@@ -206,7 +206,7 @@
             </tr>
             <tr>
               <td>커스터마이징</td>
-              <td>· 기본 테마 2종<br />· 커스텀 트랙(나만의 커리큘럼) 2개 생성 제한</td>
+              <td>· 기본 테마 2종<br />· 커스텀 트랙(나만의 커리큘럼) 1개 생성 (수정·삭제 자유)</td>
               <td>· <strong>커스텀 트랙 무제한 생성</strong><br />· 프리미엄 테마 / 다크모드 / 닉네임 꾸미기 뱃지</td>
             </tr>
             <tr>

@@ -350,6 +350,20 @@
     return newTrack;
   }
 
+  function updateCustomTrack(trackId, { name, description }) {
+    if (!Array.isArray(state.customTracks)) return;
+    const item = state.customTracks.find((t) => t.id === trackId);
+    if (!item) return;
+    if (name && name.trim()) {
+      item.name = name.trim();
+      item.shortName = name.trim().slice(0, 8);
+    }
+    if (typeof description === 'string') {
+      item.description = description.trim() || item.description;
+    }
+    save(true);
+  }
+
   function deleteCustomTrack(trackId) {
     if (!Array.isArray(state.customTracks)) return;
     state.customTracks = state.customTracks.filter((t) => t.id !== trackId);
@@ -431,7 +445,7 @@
     rec.subjectStudiedSec[subjectId] = (rec.subjectStudiedSec[subjectId] || 0) + secs;
   }
 
-  const FREE_CUSTOM_TRACK_LIMIT = 2;
+  const FREE_CUSTOM_TRACK_LIMIT = 1;
 
   function isAdmin() {
     const stateEmail = (state.auth && state.auth.email) || '';
@@ -770,6 +784,7 @@
     getAllSubjectsForTrack,
     getCustomTracks,
     createCustomTrack,
+    updateCustomTrack,
     deleteCustomTrack,
     findSubjectById,
     addCustomSubject,
