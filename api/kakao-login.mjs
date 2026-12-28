@@ -26,7 +26,7 @@ export async function GET(request) {
 
   const reqUrl = new URL(request.url);
   const prompt = reqUrl.searchParams.get('prompt') === 'login' ? 'login' : '';
-  const redirectUri = `${origin}/api/kakao-callback`;
+  const redirectUri = `${origin}/api/auth/kakao/callback`;
   const state = crypto.randomBytes(16).toString('hex');
 
   const authParams = new URLSearchParams({

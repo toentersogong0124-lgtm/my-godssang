@@ -77,7 +77,7 @@ export async function GET(request) {
       return redirectWithClearCookie(`${origin}/?kakao_error=not_configured`, isSecure);
     }
 
-    const redirectUri = `${origin}/api/kakao-callback`;
+    const redirectUri = `${origin}/api/auth/kakao/callback`;
     const tokenParams = new URLSearchParams({
       grant_type: 'authorization_code',
       client_id: restApiKey,
