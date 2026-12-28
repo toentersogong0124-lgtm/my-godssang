@@ -20,6 +20,16 @@
   let db = null;
   let initialized = false;
 
+  function getUserEmail(user) {
+    if (!user) return '';
+    if (user.email) return String(user.email).trim();
+    const pd = Array.isArray(user.providerData) ? user.providerData : [];
+    for (const p of pd) {
+      if (p && p.email) return String(p.email).trim();
+    }
+    return '';
+  }
+
   function isAdminEmail(email) {
     const clean = String(email || '').trim().toLowerCase();
     return ADMIN_EMAILS.includes(clean);
@@ -27,7 +37,7 @@
 
   function isCurrentUserAdmin() {
     const u = getCurrentUser();
-    return Boolean(u && isAdminEmail(u.email));
+    return Boolean(u && isAdminEmail(getUserEmail(u)));
   }
 
   function init() {
@@ -99,13 +109,14 @@
     try {
       const result = await a.signInWithPopup(provider);
       const user = result.user;
+      const resolvedEmail = getUserEmail(user);
       return {
         ok: true,
         user: {
           provider: 'google',
           uid: user.uid,
-          email: user.email || '',
-          name: user.displayName || (user.email ? user.email.split('@')[0] : '갓생러'),
+          email: resolvedEmail,
+          name: user.displayName || (resolvedEmail ? resolvedEmail.split('@')[0] : '갓생러'),
           photoURL: user.photoURL || ''
         }
       };
@@ -190,11 +201,12 @@
       if (user) {
         const pid = (user.providerData && user.providerData[0] && user.providerData[0].providerId) || '';
         const provider = pid.includes('apple') ? 'apple' : 'google';
+        const resolvedEmail = getUserEmail(user);
         callback({
           provider,
           uid: user.uid,
-          email: user.email || (provider === 'apple' ? 'Apple 비공개 이메일' : ''),
-          name: user.displayName || (user.email ? user.email.split('@')[0] : '갓생러'),
+          email: resolvedEmail || (provider === 'apple' ? 'Apple 비공개 이메일' : ''),
+          name: user.displayName || (resolvedEmail ? resolvedEmail.split('@')[0] : '갓생러'),
           photoURL: user.photoURL || ''
         });
       } else {
@@ -280,13 +292,14 @@
     const me = getCurrentUser();
     if (!firestore || !me) throw new Error('로그인이 필요합니다.');
 
-    const isAdminUser = isAdminEmail(me.email);
+    const meEmail = getUserEmail(me);
+    const isAdminUser = isAdminEmail(meEmail);
     const docRef = await firestore.collection('community_posts').add({
       trackId,
       author: isAdminUser ? '관리자' : (author || me.displayName || '수험생'),
       authorPhoto: isAdminUser ? '' : (authorPhoto || ''),
       authorUid: me.uid,
-      authorEmail: me.email || '',
+      authorEmail: meEmail,
       authorTier: authorTier || 'free',
       isAdminAuthor: isAdminUser,
       isExcellentAuthor: Boolean(isExcellentAuthor),
@@ -345,14 +358,15 @@
     const me = getCurrentUser();
     if (!firestore || !me) throw new Error('로그인이 필요합니다.');
 
-    const isAdminUser = isAdminEmail(me.email);
+    const meEmail = getUserEmail(me);
+    const isAdminUser = isAdminEmail(meEmail);
     const ref = firestore.collection('community_posts').doc(postId);
     const commentObj = {
       id: window.ExamLog.DateUtils.uid('cmt'),
       author: isAdminUser ? '관리자' : (author || me.displayName || '수험생'),
       authorPhoto: isAdminUser ? '' : (authorPhoto || ''),
       authorUid: me.uid,
-      authorEmail: me.email || '',
+      authorEmail: meEmail,
       authorTier: authorTier || 'free',
       isAdminAuthor: isAdminUser,
       isExcellentAuthor: Boolean(isExcellentAuthor),
@@ -397,7 +411,7 @@
     const me = getCurrentUser();
     if (!firestore || !me) return;
 
-    const admin = isAdminEmail(me.email);
+    const admin = isAdminEmail(getUserEmail(me));
     const ref = firestore.collection('community_posts').doc(postId);
     await firestore.runTransaction(async (tx) => {
       const snap = await tx.get(ref);

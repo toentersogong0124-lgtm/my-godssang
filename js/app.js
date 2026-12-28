@@ -1054,7 +1054,7 @@
         swRefreshing = true;
         window.location.reload();
       });
-      navigator.serviceWorker.register('./sw.js?v=20261228l').then((reg) => {
+      navigator.serviceWorker.register('./sw.js?v=20261228m').then((reg) => {
         reg.update().catch(() => {});
       }).catch(() => {});
     }
