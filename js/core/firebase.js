@@ -222,6 +222,9 @@
             const comments = Array.isArray(data.comments)
               ? data.comments.map((c) => ({
                   ...c,
+                  moderationStatus: c.moderationStatus || 'approved',
+                  moderationCategory: c.moderationCategory || '',
+                  moderationReason: c.moderationReason || '',
                   isMine: Boolean(uid && c.authorUid === uid)
                 }))
               : [];
@@ -240,6 +243,9 @@
               studyBadge: data.studyBadge || '',
               imageUrl: data.imageUrl || '',
               imageVerifiedLabel: data.imageVerifiedLabel || '',
+              moderationStatus: data.moderationStatus || 'approved',
+              moderationCategory: data.moderationCategory || '',
+              moderationReason: data.moderationReason || '',
               likes: likedBy.length,
               likedBy,
               likedByMe: Boolean(uid && likedBy.includes(uid)),
@@ -257,7 +263,7 @@
       );
   }
 
-  async function addCommunityPost(trackId, { author, authorPhoto, authorTier, category, content, studyBadge, imageUrl, imageVerifiedLabel }) {
+  async function addCommunityPost(trackId, { author, authorPhoto, authorTier, category, content, studyBadge, imageUrl, imageVerifiedLabel, moderationStatus, moderationCategory, moderationReason }) {
     const firestore = getDb();
     const me = getCurrentUser();
     if (!firestore || !me) throw new Error('로그인이 필요합니다.');
@@ -275,11 +281,25 @@
       studyBadge: studyBadge || '',
       imageUrl: imageUrl || '',
       imageVerifiedLabel: imageVerifiedLabel || '',
+      moderationStatus: moderationStatus || 'approved',
+      moderationCategory: moderationCategory || '',
+      moderationReason: moderationReason || '',
       likedBy: [],
       comments: [],
       createdAt: Date.now()
     });
     return docRef.id;
+  }
+
+  async function approveCommunityPost(postId) {
+    const firestore = getDb();
+    const me = getCurrentUser();
+    if (!firestore || !me || !isAdminEmail(me.email)) throw new Error('관리자 권한이 필요합니다.');
+    await firestore.collection('community_posts').doc(postId).update({
+      moderationStatus: 'approved',
+      moderationCategory: '',
+      moderationReason: ''
+    });
   }
 
   async function deleteCommunityPost(postId) {
@@ -306,7 +326,7 @@
     });
   }
 
-  async function addCommunityComment(postId, { author, authorPhoto, authorTier, text }) {
+  async function addCommunityComment(postId, { author, authorPhoto, authorTier, text, moderationStatus, moderationCategory, moderationReason }) {
     const firestore = getDb();
     const me = getCurrentUser();
     if (!firestore || !me) throw new Error('로그인이 필요합니다.');
@@ -320,6 +340,9 @@
       authorEmail: me.email || '',
       authorTier: authorTier || 'free',
       isAdminAuthor: isAdminEmail(me.email),
+      moderationStatus: moderationStatus || 'approved',
+      moderationCategory: moderationCategory || '',
+      moderationReason: moderationReason || '',
       text: text.trim(),
       createdAt: Date.now()
     };
@@ -330,6 +353,25 @@
       const data = snap.data() || {};
       const comments = Array.isArray(data.comments) ? [...data.comments] : [];
       comments.push(commentObj);
+      tx.update(ref, { comments });
+    });
+  }
+
+  async function approveCommunityComment(postId, commentId) {
+    const firestore = getDb();
+    const me = getCurrentUser();
+    if (!firestore || !me || !isAdminEmail(me.email)) throw new Error('관리자 권한이 필요합니다.');
+
+    const ref = firestore.collection('community_posts').doc(postId);
+    await firestore.runTransaction(async (tx) => {
+      const snap = await tx.get(ref);
+      if (!snap.exists) return;
+      const data = snap.data() || {};
+      const comments = (Array.isArray(data.comments) ? data.comments : []).map((c) =>
+        c.id === commentId
+          ? { ...c, moderationStatus: 'approved', moderationCategory: '', moderationReason: '' }
+          : c
+      );
       tx.update(ref, { comments });
     });
   }
@@ -480,9 +522,11 @@
     onAuthStateChanged,
     subscribeCommunity,
     addCommunityPost,
+    approveCommunityPost,
     deleteCommunityPost,
     toggleCommunityLike,
     addCommunityComment,
+    approveCommunityComment,
     deleteCommunityComment,
     banUser,
     unbanUser,

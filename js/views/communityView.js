@@ -223,9 +223,22 @@
     const isCloudLive = cloudStatus === 'live' && Array.isArray(cloudPosts);
 
     const localPosts = Store.CommunityAPI.getPosts(viewingTrackId);
-    const allPosts = isCloudLive
+    const rawPosts = isCloudLive
       ? (cloudPosts.length > 0 || activePrivateRoom ? cloudPosts : localPosts)
       : localPosts;
+
+    // Hide pending (quarantined) posts from other regular members; visible ONLY to admin or the author
+    const allPosts = rawPosts.filter((p) => p.moderationStatus !== 'pending' || isAdmin || p.isMine);
+
+    let pendingModerationCount = 0;
+    if (isAdmin) {
+      rawPosts.forEach((p) => {
+        if (p.moderationStatus === 'pending') pendingModerationCount += 1;
+        (p.comments || []).forEach((c) => {
+          if (c.moderationStatus === 'pending') pendingModerationCount += 1;
+        });
+      });
+    }
 
     const filteredPosts = activeCategory === 'all'
       ? allPosts
@@ -252,18 +265,19 @@
         ${isAdmin ? `
           <div class="admin-mod-bar">
             <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
-              <span class="badge badge-admin">🛡️ 관리자 자동 감시</span>
+              <span class="badge badge-admin">🛡️ 관리자 검수</span>
+              ${pendingModerationCount > 0 ? `<span class="badge badge-danger-solid">⏳ 승인 대기 ${pendingModerationCount}건 (타 회원 비공개)</span>` : '<span class="badge badge-emerald">대기 0건</span>'}
               <span style="font-size:12.5px; color:var(--text-secondary);">
-                ${lastModerationSummary || '정치적 선동·상대방 비방·욕설 게시글/댓글을 원클릭으로 감지하고 즉시 삭제할 수 있습니다.'}
+                ${lastModerationSummary || '정치·비방 의심 글/댓글은 다른 회원에게 숨겨져 대기 상태로 보관되며, 관리자가 확인 후 공개 승인 또는 삭제합니다.'}
               </span>
             </div>
             <div style="display:flex; align-items:center; gap:6px; flex-wrap:wrap;">
               <button type="button" class="btn btn-secondary btn-sm" id="adminScanModerationBtn" ${isScanningModeration ? 'disabled' : ''}>
-                ${isScanningModeration ? '🔍 점검 중...' : '🔍 정치·비방 댓글 점검'}
+                ${isScanningModeration ? '🔍 점검 중...' : '🔍 기존 글·댓글 전체 점검'}
               </button>
               ${moderationFlags.size > 0 ? `
                 <button type="button" class="btn btn-danger btn-sm" id="adminPurgeFlaggedBtn">
-                  🗑️ 감지된 ${moderationFlags.size}건 즉시 일괄 삭제
+                  🗑️ 감지된 ${moderationFlags.size}건 일괄 삭제
                 </button>
               ` : ''}
             </div>
@@ -362,16 +376,20 @@
             </div>
           ` : filteredPosts.map((post) => {
             const catMeta = CATEGORY_META[post.category] || CATEGORY_META.free;
-            const comments = post.comments || [];
+            const rawComments = post.comments || [];
+            // Hide pending (quarantined) comments from other members; visible ONLY to admin or author
+            const comments = rawComments.filter((c) => c.moderationStatus !== 'pending' || isAdmin || c.isMine);
+            const hasPendingCmtForAdmin = isAdmin && comments.some((c) => c.moderationStatus === 'pending');
             const isOpen = commentOpenState.has(post.id)
               ? commentOpenState.get(post.id)
-              : comments.length > 0;
+              : (comments.length > 0 || hasPendingCmtForAdmin);
             const isSeedPost = String(post.id).startsWith('seed_');
             const showPostAdminBadge = Boolean(post.isAdminAuthor || (post.isMine && isAdmin));
+            const isPendingPost = post.moderationStatus === 'pending';
             const postFlag = isAdmin ? moderationFlags.get(`post:${post.id}`) : null;
 
             return `
-              <article class="card post-card ${postFlag ? 'is-flagged-card' : ''}" data-post-id="${post.id}">
+              <article class="card post-card ${(postFlag || isPendingPost) ? 'is-flagged-card' : ''}" data-post-id="${post.id}">
                 <div class="post-head">
                   <div class="post-author-row">
                     <span class="post-avatar">${post.authorPhoto ? `<img src="${escapeHtml(post.authorPhoto)}" alt="프로필" />` : escapeHtml((post.author || '?').slice(0, 1))}</span>
@@ -380,16 +398,24 @@
                     ${post.authorTier === 'lifetime' ? '<span class="badge badge-gold">👑 평생 회원</span>' : ''}
                     <span class="badge ${catMeta.badgeClass}">${catMeta.label}</span>
                     ${post.studyBadge ? `<span class="badge badge-emerald mono">⏱ ${escapeHtml(post.studyBadge)}</span>` : ''}
-                    ${postFlag ? `<span class="badge badge-danger-solid">⚠️ ${escapeHtml(postFlag.category)}</span>` : ''}
+                    ${isPendingPost ? `<span class="badge badge-amber">⏳ 비공개 대기 중${post.moderationCategory ? ` · ${escapeHtml(post.moderationCategory)}` : ''}</span>` : ''}
+                    ${!isPendingPost && postFlag ? `<span class="badge badge-danger-solid">⚠️ ${escapeHtml(postFlag.category)}</span>` : ''}
                   </div>
                   <div style="display:flex; align-items:center; gap:6px; flex-wrap:wrap;">
                     <span class="post-time">${DateUtils.formatRelativeTime(post.createdAt)}</span>
+                    ${isAdmin && isPendingPost ? `<button type="button" class="btn btn-primary btn-sm" data-approve-post="${post.id}" data-is-seed="${isSeedPost ? '1' : '0'}" style="padding:2px 9px; font-size:11.5px;">✓ 공개 승인</button>` : ''}
                     ${isAdmin && !post.isMine ? `<button type="button" class="btn btn-danger btn-sm" data-ban-user-uid="${escapeHtml(post.authorUid || '')}" data-ban-user-email="${escapeHtml(post.authorEmail || '')}" data-ban-user-name="${escapeHtml(post.author || '')}" style="padding:2px 8px; font-size:11.5px;">자격 박탈</button>` : ''}
                     ${(post.isMine || isAdmin) ? `<button type="button" class="btn btn-secondary btn-sm" data-del-post="${post.id}" data-is-seed="${isSeedPost ? '1' : '0'}" style="padding:2px 8px; color:var(--danger-text);">${!post.isMine && isAdmin ? '관리자 삭제' : '삭제'}</button>` : ''}
                   </div>
                 </div>
 
-                ${postFlag ? `<div class="flagged-reason-line">⚠️ 감지 사유: ${escapeHtml(postFlag.reason)}</div>` : ''}
+                ${isPendingPost ? `
+                  <div class="flagged-reason-line">
+                    ${isAdmin
+                      ? `⏳ <strong>다른 회원에게 비공개 대기 중</strong> · 사유: ${escapeHtml(post.moderationReason || '정치·비방 의심 표현 감지')} — 내용 확인 후 <strong>[✓ 공개 승인]</strong> 또는 <strong>[관리자 삭제]</strong>를 눌러주세요.`
+                      : '⏳ 정치·비방 의심 표현이 감지되어 <strong>관리자 검토 대기 중</strong>입니다. 다른 회원에게는 보이지 않으며, 관리자 승인 후 공개됩니다.'}
+                  </div>
+                ` : (postFlag ? `<div class="flagged-reason-line">⚠️ 감지 사유: ${escapeHtml(postFlag.reason)}</div>` : '')}
 
                 <div class="post-content">${escapeHtml(post.content)}</div>
 
@@ -421,19 +447,22 @@
                   <div class="comments-box">
                     ${comments.map((c) => {
                       const showCmtAdminBadge = Boolean(c.isAdminAuthor || (c.isMine && isAdmin));
+                      const isPendingCmt = c.moderationStatus === 'pending';
                       const cmtFlag = isAdmin ? moderationFlags.get(`cmt:${post.id}:${c.id}`) : null;
                       return `
-                        <div class="comment-item ${cmtFlag ? 'is-flagged-comment' : ''}">
+                        <div class="comment-item ${(cmtFlag || isPendingCmt) ? 'is-flagged-comment' : ''}">
                           <div>
                             <span class="comment-author">${escapeHtml(c.author)}</span>
                             ${showCmtAdminBadge ? '<span class="badge badge-admin" style="margin-right:5px; font-size:10px;">🛡️ 관리자</span>' : ''}
                             ${c.authorTier === 'lifetime' ? '<span class="badge badge-gold" style="margin-right:5px; font-size:10px;">👑 평생</span>' : ''}
-                            ${cmtFlag ? `<span class="badge badge-danger-solid" style="margin-right:5px; font-size:10px;">⚠️ ${escapeHtml(cmtFlag.category)}</span>` : ''}
+                            ${isPendingCmt ? `<span class="badge badge-amber" style="margin-right:5px; font-size:10px;">⏳ 비공개 대기${c.moderationCategory ? ` · ${escapeHtml(c.moderationCategory)}` : ''}</span>` : ''}
+                            ${!isPendingCmt && cmtFlag ? `<span class="badge badge-danger-solid" style="margin-right:5px; font-size:10px;">⚠️ ${escapeHtml(cmtFlag.category)}</span>` : ''}
                             <span class="comment-text">${escapeHtml(c.text)}</span>
-                            ${cmtFlag ? `<div style="font-size:11px; color:var(--danger-text); margin-top:2px;">사유: ${escapeHtml(cmtFlag.reason)}</div>` : ''}
+                            ${isPendingCmt ? `<div style="font-size:11px; color:var(--danger-text); margin-top:3px;">${isAdmin ? `⏳ 타 회원 비공개 상태 · 사유: ${escapeHtml(c.moderationReason || '정치·비방 의심')} (확인 후 공개 승인 또는 삭제)` : '⏳ 관리자 검토 대기 중 (다른 회원에게는 보이지 않습니다)'}</div>` : (cmtFlag ? `<div style="font-size:11px; color:var(--danger-text); margin-top:2px;">사유: ${escapeHtml(cmtFlag.reason)}</div>` : '')}
                           </div>
-                          <div style="display:flex; align-items:center; gap:5px; flex-shrink:0;">
+                          <div style="display:flex; align-items:center; gap:5px; flex-shrink:0; flex-wrap:wrap;">
                             <span class="post-time">${DateUtils.formatRelativeTime(c.createdAt)}</span>
+                            ${isAdmin && isPendingCmt ? `<button type="button" class="btn btn-primary btn-sm" data-approve-comment="${c.id}" data-parent-post="${post.id}" data-is-seed="${isSeedPost ? '1' : '0'}" style="padding:2px 8px; font-size:11px;">✓ 공개 승인</button>` : ''}
                             ${isAdmin && !c.isMine ? `<button type="button" class="post-act-btn" data-ban-user-uid="${escapeHtml(c.authorUid || '')}" data-ban-user-email="${escapeHtml(c.authorEmail || '')}" data-ban-user-name="${escapeHtml(c.author || '')}" style="padding:2px 6px; font-size:11px; color:var(--danger-text);" title="회원 자격 박탈">박탈</button>` : ''}
                             ${(c.isMine || isAdmin) ? `<button type="button" class="post-act-btn" data-del-comment="${c.id}" data-parent-post="${post.id}" data-is-seed="${isSeedPost ? '1' : '0'}" style="padding:2px 7px; font-size:11.5px; color:var(--danger-text); font-weight:700;" title="댓글 삭제">${!c.isMine && isAdmin ? '관리자 삭제' : '×'}</button>` : ''}
                           </div>
@@ -688,15 +717,18 @@
         const content = textarea.value.trim();
         if (!content) return;
 
-        // Pre-submit political/defamation guard for non-admin users
+        // Quarantine political/defamation posts into pending approval state (hidden from other users until admin approves)
+        let modMeta = { moderationStatus: 'approved', moderationCategory: '', moderationReason: '' };
         if (!isAdmin) {
           submitBtn.disabled = true;
           const modCheck = await moderateItemsWithApi([{ id: 'new_post', text: content }]);
           const hit = modCheck && modCheck.results && modCheck.results[0];
           if (hit && hit.flagged) {
-            submitBtn.disabled = false;
-            window.ExamLog.App.showToast(`⛔ 등록 차단 (${hit.category}): ${hit.reason}`);
-            return;
+            modMeta = {
+              moderationStatus: 'pending',
+              moderationCategory: hit.category || '정치·비방 의심',
+              moderationReason: hit.reason || '정치적 선동 또는 상대방 비방 의심 표현이 감지되었습니다.'
+            };
           }
           submitBtn.disabled = false;
         }
@@ -716,13 +748,18 @@
               content,
               studyBadge: attach ? todayBadgeText : '',
               imageUrl: verifiedImageUrl,
-              imageVerifiedLabel: verifiedLabel
+              imageVerifiedLabel: verifiedLabel,
+              ...modMeta
             });
             commentOpenState.set(newId, true);
             draftPostText = '';
             resetPhotoDraft();
             textarea.value = '';
-            window.ExamLog.App.showToast('실시간 커뮤니티에 게시글이 등록되었습니다!');
+            window.ExamLog.App.showToast(
+              modMeta.moderationStatus === 'pending'
+                ? '⏳ 정치·비방 의심 표현이 감지되어 비공개 대기 상태로 등록되었습니다. 관리자 확인 후 공개됩니다.'
+                : '실시간 커뮤니티에 게시글이 등록되었습니다!'
+            );
           } catch (err) {
             window.ExamLog.App.showToast(`Firestore 저장 실패: ${(err && err.message) || '보안 규칙을 확인해 주세요.'}`);
           } finally {
@@ -736,12 +773,17 @@
           content,
           studyBadge: attach ? todayBadgeText : '',
           imageUrl: verifiedImageUrl,
-          imageVerifiedLabel: verifiedLabel
+          imageVerifiedLabel: verifiedLabel,
+          ...modMeta
         });
         commentOpenState.set(created.id, true);
         draftPostText = '';
         resetPhotoDraft();
-        window.ExamLog.App.showToast('게시글이 등록되었습니다.');
+        window.ExamLog.App.showToast(
+          modMeta.moderationStatus === 'pending'
+            ? '⏳ 정치·비방 의심 표현이 감지되어 비공개 대기 상태로 등록되었습니다. 관리자 확인 후 공개됩니다.'
+            : '게시글이 등록되었습니다.'
+        );
       });
     }
 
@@ -814,6 +856,43 @@
         return;
       }
 
+      const approvePostBtn = e.target.closest('[data-approve-post]');
+      if (approvePostBtn && isAdmin) {
+        const pid = approvePostBtn.dataset.approvePost;
+        const isSeed = approvePostBtn.dataset.isSeed === '1';
+        if (isCloudLive && !isSeed && Firebase) {
+          try {
+            await Firebase.approveCommunityPost(pid);
+            window.ExamLog.App.showToast('✓ 게시글을 전체 회원에게 공개 승인했습니다.');
+          } catch {
+            window.ExamLog.App.showToast('승인 처리 실패: Firestore 규칙을 확인해 주세요.');
+          }
+        } else {
+          Store.CommunityAPI.approvePost(viewingTrackId, pid);
+          window.ExamLog.App.showToast('✓ 게시글을 전체 회원에게 공개 승인했습니다.');
+        }
+        return;
+      }
+
+      const approveCmtBtn = e.target.closest('[data-approve-comment]');
+      if (approveCmtBtn && isAdmin) {
+        const pid = approveCmtBtn.dataset.parentPost;
+        const cid = approveCmtBtn.dataset.approveComment;
+        const isSeed = approveCmtBtn.dataset.isSeed === '1';
+        if (isCloudLive && !isSeed && Firebase) {
+          try {
+            await Firebase.approveCommunityComment(pid, cid);
+            window.ExamLog.App.showToast('✓ 댓글을 전체 회원에게 공개 승인했습니다.');
+          } catch {
+            window.ExamLog.App.showToast('승인 처리 실패: Firestore 규칙을 확인해 주세요.');
+          }
+        } else {
+          Store.CommunityAPI.approveComment(viewingTrackId, pid, cid);
+          window.ExamLog.App.showToast('✓ 댓글을 전체 회원에게 공개 승인했습니다.');
+        }
+        return;
+      }
+
       const delPostBtn = e.target.closest('[data-del-post]');
       if (delPostBtn) {
         if (!confirm('이 글을 삭제할까요?')) return;
@@ -863,13 +942,17 @@
       const text = input.value.trim();
       if (!text) return;
 
-      // Pre-submit political/defamation guard for non-admin users
+      // Quarantine political/defamation comments into pending state (hidden from other users until admin approves)
+      let modMeta = { moderationStatus: 'approved', moderationCategory: '', moderationReason: '' };
       if (!isAdmin) {
         const modCheck = await moderateItemsWithApi([{ id: 'new_cmt', text }]);
         const hit = modCheck && modCheck.results && modCheck.results[0];
         if (hit && hit.flagged) {
-          window.ExamLog.App.showToast(`⛔ 댓글 등록 차단 (${hit.category}): ${hit.reason}`);
-          return;
+          modMeta = {
+            moderationStatus: 'pending',
+            moderationCategory: hit.category || '정치·비방 의심',
+            moderationReason: hit.reason || '정치적 선동 또는 상대방 비방 의심 표현이 감지되었습니다.'
+          };
         }
       }
 
@@ -881,18 +964,27 @@
             author: state.profile.nickname || '수험생',
             authorPhoto: state.profile.avatarUrl || '',
             authorTier: Store.getTier(),
-            text
+            text,
+            ...modMeta
           });
           input.value = '';
-          window.ExamLog.App.showToast('댓글이 등록되었습니다.');
+          window.ExamLog.App.showToast(
+            modMeta.moderationStatus === 'pending'
+              ? '⏳ 정치·비방 의심 댓글로 분류되어 비공개 대기 중입니다. 관리자 확인 후 공개됩니다.'
+              : '댓글이 등록되었습니다.'
+          );
         } catch (err) {
           window.ExamLog.App.showToast(`댓글 저장 실패: ${(err && err.message) || 'Firestore 규칙을 확인해 주세요.'}`);
         }
         return;
       }
 
-      Store.CommunityAPI.addComment(viewingTrackId, postId, text);
-      window.ExamLog.App.showToast('댓글이 등록되었습니다.');
+      Store.CommunityAPI.addComment(viewingTrackId, postId, text, modMeta);
+      window.ExamLog.App.showToast(
+        modMeta.moderationStatus === 'pending'
+          ? '⏳ 정치·비방 의심 댓글로 분류되어 비공개 대기 중입니다. 관리자 확인 후 공개됩니다.'
+          : '댓글이 등록되었습니다.'
+      );
     });
   }
 

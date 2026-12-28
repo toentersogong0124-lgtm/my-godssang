@@ -861,7 +861,7 @@
       if (!Array.isArray(map[trackId])) map[trackId] = [];
       return map[trackId];
     },
-    addPost(trackId, { category, content, studyBadge, imageUrl, imageVerifiedLabel }) {
+    addPost(trackId, { category, content, studyBadge, imageUrl, imageVerifiedLabel, moderationStatus, moderationCategory, moderationReason }) {
       const posts = this.getPosts(trackId);
       const post = {
         id: window.ExamLog.DateUtils.uid('post'),
@@ -876,6 +876,9 @@
         studyBadge: studyBadge || '',
         imageUrl: imageUrl || '',
         imageVerifiedLabel: imageVerifiedLabel || '',
+        moderationStatus: moderationStatus || 'approved',
+        moderationCategory: moderationCategory || '',
+        moderationReason: moderationReason || '',
         likes: 0,
         likedByMe: false,
         isMine: true,
@@ -885,6 +888,14 @@
       posts.unshift(post);
       save(true);
       return post;
+    },
+    approvePost(trackId, postId) {
+      const post = this.getPosts(trackId).find((p) => p.id === postId);
+      if (!post) return;
+      post.moderationStatus = 'approved';
+      post.moderationCategory = '';
+      post.moderationReason = '';
+      save(true);
     },
     deletePost(trackId, postId) {
       const map = state.community.postsByTrack;
@@ -899,7 +910,7 @@
       post.likes = Math.max(0, (post.likes || 0) + (post.likedByMe ? 1 : -1));
       save(true);
     },
-    addComment(trackId, postId, text) {
+    addComment(trackId, postId, text, moderationMeta) {
       const post = this.getPosts(trackId).find((p) => p.id === postId);
       if (!post) return;
       if (!Array.isArray(post.comments)) post.comments = [];
@@ -911,10 +922,23 @@
         authorEmail: (state.auth && state.auth.email) || '',
         authorTier: getTier(),
         isAdminAuthor: isAdmin(),
+        moderationStatus: (moderationMeta && moderationMeta.moderationStatus) || 'approved',
+        moderationCategory: (moderationMeta && moderationMeta.moderationCategory) || '',
+        moderationReason: (moderationMeta && moderationMeta.moderationReason) || '',
         text: text.trim(),
         isMine: true,
         createdAt: Date.now()
       });
+      save(true);
+    },
+    approveComment(trackId, postId, commentId) {
+      const post = this.getPosts(trackId).find((p) => p.id === postId);
+      if (!post || !Array.isArray(post.comments)) return;
+      const cmt = post.comments.find((c) => c.id === commentId);
+      if (!cmt) return;
+      cmt.moderationStatus = 'approved';
+      cmt.moderationCategory = '';
+      cmt.moderationReason = '';
       save(true);
     },
     deleteComment(trackId, postId, commentId) {
