@@ -343,6 +343,101 @@
     openModal('legalModal');
   }
 
+  let paymentReturnHandled = false;
+
+  async function startCreemCheckout(tier, triggerBtn) {
+    const Store = window.ExamLog.Store;
+    const Firebase = window.ExamLog.Firebase;
+    const state = Store.getState();
+    const fbUser = Firebase && Firebase.getCurrentUser ? Firebase.getCurrentUser() : null;
+    const uid = (fbUser && fbUser.uid) || (state.auth && state.auth.uid) || '';
+    const email = (fbUser && fbUser.email) || (state.auth && state.auth.email) || '';
+    const name = (state.profile && state.profile.nickname) || (state.auth && state.auth.name) || '';
+
+    if (!uid || !email) {
+      showToast('결제를 진행하려면 먼저 Google 또는 Apple 계정으로 로그인해 주세요.');
+      return;
+    }
+
+    const originalText = triggerBtn ? triggerBtn.textContent : '';
+    if (triggerBtn) {
+      triggerBtn.disabled = true;
+      triggerBtn.textContent = 'Creem 결제창으로 이동 중...';
+    }
+
+    try {
+      const res = await fetch('/api/creem-checkout', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ tier, uid, email, name })
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok || !data.ok || !data.checkoutUrl) {
+        throw new Error(data.error || `결제 세션 생성에 실패했습니다 (${res.status}).`);
+      }
+      window.location.href = data.checkoutUrl;
+    } catch (err) {
+      showToast(err.message || 'Creem 결제창을 열지 못했습니다.');
+      if (triggerBtn) {
+        triggerBtn.disabled = false;
+        triggerBtn.textContent = originalText;
+      }
+    }
+  }
+
+  async function checkPaymentReturn() {
+    if (paymentReturnHandled) return;
+    const params = new URLSearchParams(window.location.search);
+    if (params.get('payment') !== 'success') return;
+
+    const checkoutId = params.get('checkout_id') || '';
+    const Store = window.ExamLog.Store;
+    const Firebase = window.ExamLog.Firebase;
+    const state = Store.getState();
+    const fbUser = Firebase && Firebase.getCurrentUser ? Firebase.getCurrentUser() : null;
+    const uid = (fbUser && fbUser.uid) || (state.auth && state.auth.uid) || '';
+    const email = (fbUser && fbUser.email) || (state.auth && state.auth.email) || '';
+
+    if (!uid) return; // Wait until Firebase auth restores user
+    paymentReturnHandled = true;
+
+    const cleanUrl = () => {
+      try {
+        window.history.replaceState({}, document.title, window.location.pathname);
+      } catch {}
+    };
+
+    if (!checkoutId) {
+      cleanUrl();
+      showToast('결제가 접수되었습니다. 잠시 후 유료 패스가 자동 반영됩니다.');
+      return;
+    }
+
+    showToast('Creem 결제 완료 내역을 확인하는 중...');
+    try {
+      const res = await fetch('/api/creem-verify', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ checkoutId, uid, email })
+      });
+      const data = await res.json().catch(() => ({}));
+      cleanUrl();
+      if (res.ok && data.ok && data.verified) {
+        Store.setMembershipTier(data.tier === 'lifetime' ? 'lifetime' : 'annual');
+        showToast(
+          data.tier === 'lifetime'
+            ? '🎉 👑 평생 패스 결제가 완료되었습니다! 모든 기능이 즉시 개방되었습니다.'
+            : '🎉 연간 패스 결제가 완료되었습니다! 모든 기능이 즉시 개방되었습니다.'
+        );
+      } else {
+        showToast('결제 확인 중입니다. 완료 시 자동으로 유료 패스가 적용됩니다.');
+      }
+    } catch {
+      cleanUrl();
+      showToast('결제 확인 중 일시적 오류가 발생했습니다. 잠시 후 새로고침해 주세요.');
+    }
+  }
+
   function renderPricingModal() {
     const body = document.getElementById('pricingModalBody');
     const Store = window.ExamLog.Store;
@@ -368,8 +463,8 @@
               타이머 무제한 · 커뮤니티 글·댓글 전면 무료 · 기본 트랙 자유 변경 · 기본 테마 2종 · 커스텀 1개 · 7일 통계
             </p>
           </div>
-          <button type="button" class="btn btn-secondary" data-select-tier="free" ${tier === 'free' ? 'disabled' : ''}>
-            ${tier === 'free' ? '현재 플랜' : '무료 플랜으로 전환'}
+          <button type="button" class="btn btn-secondary" disabled>
+            ${tier === 'free' ? '현재 기본 플랜' : '기본 제공 포함'}
           </button>
         </div>
 
@@ -384,8 +479,8 @@
               광고 전면 제거 · <strong>AI 공부계획 실시간 평가</strong> · <strong>과목별 세부과목 3개 &amp; 소목차 5개</strong> · 커스텀 트랙 무제한 · 다크모드/뱃지 · 월간/연간 통계 · CSV 리포트
             </p>
           </div>
-          <button type="button" class="btn btn-primary" data-select-tier="annual" ${tier === 'annual' ? 'disabled' : ''}>
-            ${tier === 'annual' ? '현재 플랜' : '연간 패스 시작하기'}
+          <button type="button" class="btn btn-primary" data-creem-buy="annual" ${tier === 'annual' || tier === 'lifetime' ? 'disabled' : ''}>
+            ${tier === 'annual' ? '현재 이용 중' : (tier === 'lifetime' ? '평생 패스 포함' : 'Creem으로 연간 패스 결제')}
           </button>
         </div>
 
@@ -400,8 +495,8 @@
               유료 전체 기능 영구 소장 + <strong>👑 평생 회원 전용 배지</strong>
             </p>
           </div>
-          <button type="button" class="btn ${tier === 'lifetime' ? 'btn-secondary' : 'btn-primary'}" data-select-tier="lifetime" ${tier === 'lifetime' ? 'disabled' : ''}>
-            ${tier === 'lifetime' ? '현재 플랜' : '평생 패스 소장하기'}
+          <button type="button" class="btn ${tier === 'lifetime' ? 'btn-secondary' : 'btn-primary'}" data-creem-buy="lifetime" ${tier === 'lifetime' ? 'disabled' : ''}>
+            ${tier === 'lifetime' ? '현재 영구 소장 중' : 'Creem으로 평생 패스 결제'}
           </button>
         </div>
       </div>
@@ -441,13 +536,10 @@
       </div>
     `;
 
-    body.querySelectorAll('[data-select-tier]').forEach((btn) => {
+    body.querySelectorAll('[data-creem-buy]').forEach((btn) => {
       btn.addEventListener('click', () => {
-        const nextTier = btn.dataset.selectTier;
-        Store.setMembershipTier(nextTier);
-        renderPricingModal();
-        const names = { free: '무료 플랜', annual: '연간 패스', lifetime: '👑 평생 패스' };
-        showToast(`${names[nextTier]} 권한이 적용되었습니다.`);
+        const targetTier = btn.dataset.creemBuy;
+        startCreemCheckout(targetTier, btn);
       });
     });
   }
@@ -1031,7 +1123,8 @@
       openDdayModal,
       openCustomTrackModal,
       openTimetableModal,
-      openPlanEditModal
+      openPlanEditModal,
+      checkPaymentReturn
     };
 
     if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost')) {
@@ -1041,7 +1134,7 @@
         swRefreshing = true;
         window.location.reload();
       });
-      navigator.serviceWorker.register('./sw.js?v=20261228n').then((reg) => {
+      navigator.serviceWorker.register('./sw.js?v=20261228o').then((reg) => {
         reg.update().catch(() => {});
       }).catch(() => {});
     }
@@ -1078,6 +1171,7 @@
     window.ExamLog.LandingView.render();
     window.ExamLog.OnboardingView.renderOnboarding();
     renderMain();
+    checkPaymentReturn();
   }
 
   if (document.readyState === 'loading') {

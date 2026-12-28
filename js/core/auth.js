@@ -4,6 +4,33 @@
   window.ExamLog = window.ExamLog || {};
 
   let currentBanInfo = null;
+  let unsubscribeMembership = null;
+  let membershipSubscribedUid = null;
+
+  function stopMembershipListener() {
+    if (unsubscribeMembership) {
+      unsubscribeMembership();
+      unsubscribeMembership = null;
+    }
+    membershipSubscribedUid = null;
+  }
+
+  function startMembershipListener(uid) {
+    const Firebase = window.ExamLog.Firebase;
+    const Store = window.ExamLog.Store;
+    if (!Firebase || !Firebase.subscribeMembership || !uid) return;
+    if (membershipSubscribedUid === uid && unsubscribeMembership) return;
+    stopMembershipListener();
+    membershipSubscribedUid = uid;
+    unsubscribeMembership = Firebase.subscribeMembership(uid, (info) => {
+      if (!info) return;
+      if (info.exists) {
+        if (Store.getTier() !== info.tier) {
+          Store.setMembershipTier(info.tier);
+        }
+      }
+    });
+  }
 
   function renderBannedScreen(banInfo) {
     const overlay = document.getElementById('bannedOverlay');
@@ -73,9 +100,15 @@
           // Always re-notify listeners once Firebase currentUser is ready (syncs admin & cloud status)
           Store.save(true);
         }
+        startMembershipListener(user.uid);
+        if (window.ExamLog.App && typeof window.ExamLog.App.checkPaymentReturn === 'function') {
+          window.ExamLog.App.checkPaymentReturn();
+        }
       } else if (state.auth && state.auth.signedIn && state.auth.uid) {
+        stopMembershipListener();
         currentBanInfo = null;
         renderBannedScreen(null);
+        Store.setMembershipTier('free');
         Store.clearAuthUser();
       }
     });
@@ -134,12 +167,14 @@
   }
 
   async function signOut() {
+    stopMembershipListener();
     if (window.ExamLog.Store.getState().activeTimer) {
       window.ExamLog.TimerEngine.stop();
     }
     if (window.ExamLog.Firebase && window.ExamLog.Firebase.isReady()) {
       await window.ExamLog.Firebase.signOut();
     }
+    window.ExamLog.Store.setMembershipTier('free');
     window.ExamLog.Store.clearAuthUser();
   }
 

@@ -486,6 +486,31 @@
     }
   }
 
+  // ================= FIRESTORE: REAL-TIME MEMBERSHIP SYNC (CREEM) =================
+  function subscribeMembership(uid, onData) {
+    const firestore = getDb();
+    if (!firestore || !uid) return () => {};
+    return firestore
+      .collection('memberships')
+      .doc(uid)
+      .onSnapshot(
+        (snap) => {
+          if (snap.exists) {
+            const d = snap.data() || {};
+            const tier = d.status === 'active' && (d.tier === 'annual' || d.tier === 'lifetime')
+              ? d.tier
+              : 'free';
+            onData({ exists: true, tier, status: d.status || 'inactive', raw: d });
+          } else {
+            onData({ exists: false, tier: 'free', status: 'free' });
+          }
+        },
+        () => {
+          // Ignore quietly if memberships read rule is not yet published
+        }
+      );
+  }
+
   // ================= FIRESTORE: REAL WEEKLY RANKING =================
   async function syncWeeklyScore({ weekStartKey, trackId, subjectId, nickname, seconds }) {
     const firestore = getDb();
@@ -562,6 +587,7 @@
     unbanUser,
     checkUserBanStatus,
     fetchBannedUsers,
+    subscribeMembership,
     syncWeeklyScore,
     fetchWeeklyScores
   };
