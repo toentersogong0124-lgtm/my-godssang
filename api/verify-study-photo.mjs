@@ -152,7 +152,11 @@ export async function POST(request) {
     }
 
     const geminiKey = process.env.GEMINI_API_KEY || '';
-    const gatewayToken = process.env.AI_GATEWAY_API_KEY || process.env.VERCEL_OIDC_TOKEN || '';
+    const gatewayToken =
+      process.env.AI_GATEWAY_API_KEY ||
+      process.env.VERCEL_OIDC_TOKEN ||
+      request.headers.get('x-vercel-oidc-token') ||
+      '';
 
     let verified = null;
     let lastError = null;
