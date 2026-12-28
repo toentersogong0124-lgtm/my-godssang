@@ -1,10 +1,9 @@
-const CACHE_NAME = 'my-godsaeng-v1';
+const CACHE_NAME = 'my-godsaeng-v2';
 const STATIC_ASSETS = [
   './',
   './index.html',
   './manifest.json',
   './assets/icon.svg',
-  './assets/hero-godsaeng-bright.jpg',
   './css/tokens.css',
   './css/layout.css',
   './css/views.css',
