@@ -429,8 +429,8 @@
           <tbody>
             <tr>
               <td>핵심 기능</td>
-              <td>· 공부 기록·타이머 무제한<br />· <strong>커뮤니티 글·댓글 작성 전면 무료</strong><br />· 기본 커리큘럼(트랙) 이용</td>
-              <td>무료 기능 전체 포함 +<br />· <strong>앱 내 광고 전면 제거</strong> (가장 기본)</td>
+              <td>· 공부 기록·타이머 무제한<br />· <strong>커뮤니티 글·댓글 작성 전면 무료</strong><br />· 기본 커리큘럼(트랙) 이용 · 월(7칸)/주(5칸)/일 플래너</td>
+              <td>무료 기능 전체 포함 +<br />· <strong>앱 내 광고 전면 제거</strong> (가장 기본)<br />· <strong>미완료 계획 자동 이월 (일간·월간)</strong></td>
             </tr>
             <tr>
               <td>커스터마이징 · 세부 목차</td>
@@ -1053,7 +1053,7 @@
         swRefreshing = true;
         window.location.reload();
       });
-      navigator.serviceWorker.register('./sw.js?v=20261228i').then((reg) => {
+      navigator.serviceWorker.register('./sw.js?v=20261228j').then((reg) => {
         reg.update().catch(() => {});
       }).catch(() => {});
     }

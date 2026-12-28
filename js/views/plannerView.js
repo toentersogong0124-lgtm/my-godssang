@@ -254,11 +254,12 @@
       ? yesterdayRec.todos.filter((t) => !t.done)
       : [];
 
-    // Cycle Reverse Calculator (회독 역산)
-    const extras = state.plannerExtras || { targetExamDate: '', targetCycles: 3, totalUnits: 600 };
-    const defaultTargetDate = extras.targetExamDate || DateUtils.addDays(DateUtils.todayKey(), 60);
-    const daysLeft = Math.max(1, Math.round((DateUtils.parseDateKey(defaultTargetDate) - DateUtils.parseDateKey(DateUtils.todayKey())) / 86400000));
-    const dailyRecommendedUnits = Math.ceil(((extras.totalUnits || 600) * (extras.targetCycles || 3)) / daysLeft);
+    const dailyDateMemo = (state.monthlyMemos && state.monthlyMemos[dailyDateKey]) || '';
+    const savedMemoDates = Object.keys(state.monthlyMemos || {})
+      .filter((k) => String(state.monthlyMemos[k] || '').trim().length > 0)
+      .sort()
+      .reverse()
+      .slice(0, 6);
 
     const startHour = settings.timetableRange === 'day' ? 6 : 0;
     const totalHours = 24 - startHour;
@@ -267,10 +268,11 @@
 
     bodyEl.innerHTML = `
       <div class="section-head" style="margin-bottom:14px;">
-        <div class="date-nav-bar">
+        <div class="date-nav-bar" style="flex-wrap:wrap;">
           <button type="button" class="icon-btn" id="dailyPrevBtn" aria-label="이전 날짜">‹</button>
           <span class="date-nav-label mono">${DateUtils.formatDateDisplay(dailyDateKey)}</span>
           <button type="button" class="icon-btn" id="dailyNextBtn" aria-label="다음 날짜">›</button>
+          <input type="date" class="input" id="dailyDateJumpInput" value="${dailyDateKey}" title="원하는 날짜 지정하여 이동" style="width:142px; padding:5px 8px; font-size:12px;" />
           ${!isToday ? '<button type="button" class="btn btn-secondary btn-sm" id="dailyTodayBtn">오늘</button>' : '<span class="badge badge-indigo">TODAY</span>'}
         </div>
 
@@ -284,28 +286,14 @@
         </div>
       </div>
 
-      ${Store.isPro() ? `
-        <div class="pro-insight-card" style="margin-top:0; margin-bottom:14px;">
-          <div style="display:flex; align-items:center; justify-content:space-between; gap:10px; flex-wrap:wrap;">
-            <div style="display:flex; align-items:center; gap:8px;">
-              <span class="badge badge-indigo">회독 역산</span>
-              <strong style="font-size:13.5px;">시험 D-${daysLeft} 기준 하루 권장 분량: <span class="mono" style="color:var(--accent);">${dailyRecommendedUnits}p / 일</span></strong>
-            </div>
-            <div style="display:flex; align-items:center; gap:6px; flex-wrap:wrap; font-size:12px;">
-              <input type="date" class="input" id="cycleExamDateInput" value="${defaultTargetDate}" style="width:136px; padding:4px 8px; font-size:12px;" title="목표 시험일" />
-              <input type="number" class="input mono" id="cycleTotalUnitsInput" value="${extras.totalUnits || 600}" min="10" max="10000" step="10" style="width:76px; padding:4px 7px; font-size:12px;" title="교재 총 페이지" />p ×
-              <input type="number" class="input mono" id="cycleCountInput" value="${extras.targetCycles || 3}" min="1" max="20" style="width:52px; padding:4px 7px; font-size:12px;" title="목표 회독수" />회독
-            </div>
-          </div>
-        </div>
-      ` : `
+      ${!Store.isPro() && yesterdayUndone.length > 0 ? `
         <div class="pro-lock-box" style="margin-bottom:14px; padding:12px 15px;">
           <span style="font-size:12.5px; color:var(--text-secondary);">
-            🔒 <strong>미완료 자동 이월 · 회독 역산 계산기</strong>는 연간/평생 패스에서 사용할 수 있습니다.
+            🔒 <strong>어제 미완료 계획(${yesterdayUndone.length}개) 자동 이월</strong>은 유료 패스 전용 기능입니다.
           </span>
           <button type="button" class="btn btn-secondary btn-sm" id="plannerOpenPricingBtn">요금제 보기</button>
         </div>
-      `}
+      ` : ''}
 
       ${renderAiPlanEvaluationCard(`daily:${dailyDateKey}`, 'daily')}
 
@@ -411,6 +399,36 @@
           </p>
         </section>
       </div>
+
+      <!-- DATE-SPECIFIC MEMO (MOVED FROM MONTHLY TO DAILY) -->
+      <section class="card planner-card" style="margin-top:14px;">
+        <div class="planner-card-head" style="flex-wrap:wrap; gap:8px;">
+          <div>
+            <h2 class="planner-card-title">📝 날짜별 메모 (${DateUtils.formatDateDisplay(dailyDateKey)})</h2>
+            <p class="section-subtitle">상단 날짜 선택기로 원하는 날짜를 지정해 그날의 시험 일정·복습 포인트·회고를 메모해 두세요.</p>
+          </div>
+          ${dailyDateMemo.trim() ? '<button type="button" class="btn btn-secondary btn-sm" id="clearDailyMemoBtn">메모 지우기</button>' : ''}
+        </div>
+
+        <textarea
+          class="textarea"
+          id="dailyDateMemoInput"
+          placeholder="예: 모의고사 1회 응시, 민법 총칙 기출 오답 정리, 내일 오전 9시 도서관 예약..."
+          maxlength="300"
+          style="min-height:74px;"
+        >${escapeHtml(dailyDateMemo)}</textarea>
+
+        ${savedMemoDates.length > 0 ? `
+          <div class="chip-bar" id="dailyMemoHistoryChips" style="margin-top:2px;">
+            <span style="font-size:11.5px; color:var(--text-muted);">메모 있는 날짜:</span>
+            ${savedMemoDates.map((dk) => `
+              <button type="button" class="chip ${dk === dailyDateKey ? 'active' : ''}" data-jump-memo-date="${dk}" style="padding:3px 9px; font-size:11.5px;">
+                <span class="mono">${dk}</span>
+              </button>
+            `).join('')}
+          </div>
+        ` : ''}
+      </section>
 
       ${settings.showDailyTimetable ? `
         <section class="card tt-section" aria-label="일간 24시간 시간표">
@@ -521,21 +539,43 @@
       });
     }
 
-    const cycleDateEl = bodyEl.querySelector('#cycleExamDateInput');
-    const cycleUnitsEl = bodyEl.querySelector('#cycleTotalUnitsInput');
-    const cycleCountEl = bodyEl.querySelector('#cycleCountInput');
-    if (cycleDateEl && cycleUnitsEl && cycleCountEl) {
-      const syncCycle = () => {
-        state.plannerExtras = {
-          targetExamDate: cycleDateEl.value,
-          totalUnits: Math.max(10, Number(cycleUnitsEl.value) || 600),
-          targetCycles: Math.max(1, Number(cycleCountEl.value) || 3)
-        };
+    const dailyDateJumpInput = bodyEl.querySelector('#dailyDateJumpInput');
+    if (dailyDateJumpInput) {
+      dailyDateJumpInput.addEventListener('change', () => {
+        if (dailyDateJumpInput.value) {
+          dailyDateKey = dailyDateJumpInput.value;
+          render(rootContainer);
+        }
+      });
+    }
+
+    const dailyMemoInput = bodyEl.querySelector('#dailyDateMemoInput');
+    if (dailyMemoInput) {
+      dailyMemoInput.addEventListener('input', () => {
+        const val = dailyMemoInput.value;
+        if (val.trim()) state.monthlyMemos[dailyDateKey] = val;
+        else delete state.monthlyMemos[dailyDateKey];
+        Store.save(false);
+      });
+    }
+
+    const clearDailyMemoBtn = bodyEl.querySelector('#clearDailyMemoBtn');
+    if (clearDailyMemoBtn) {
+      clearDailyMemoBtn.addEventListener('click', () => {
+        delete state.monthlyMemos[dailyDateKey];
         Store.save(true);
-      };
-      cycleDateEl.addEventListener('change', syncCycle);
-      cycleUnitsEl.addEventListener('change', syncCycle);
-      cycleCountEl.addEventListener('change', syncCycle);
+        window.ExamLog.App.showToast('해당 날짜 메모를 지웠습니다.');
+      });
+    }
+
+    const memoHistoryChips = bodyEl.querySelector('#dailyMemoHistoryChips');
+    if (memoHistoryChips) {
+      memoHistoryChips.addEventListener('click', (e) => {
+        const chip = e.target.closest('[data-jump-memo-date]');
+        if (!chip) return;
+        dailyDateKey = chip.dataset.jumpMemoDate;
+        render(rootContainer);
+      });
     }
 
     bodyEl.querySelector('#dailyPrevBtn').addEventListener('click', () => {
@@ -1067,41 +1107,28 @@
       }).join('');
   }
 
-  // ================= MONTHLY PLANNER =================
+  // ================= MONTHLY PLANNER (7 GOALS PER MONTH) =================
   function renderMonthly(bodyEl, rootContainer) {
     const Store = window.ExamLog.Store;
     const DateUtils = window.ExamLog.DateUtils;
-    const TimerEngine = window.ExamLog.TimerEngine;
     const { escapeHtml } = DateUtils;
 
-    const state = Store.getState();
-    const today = DateUtils.todayKey();
-    const firstDay = new Date(monthlyYear, monthlyMonth, 1);
-    const startDow = firstDay.getDay();
-    const daysInMonth = new Date(monthlyYear, monthlyMonth + 1, 0).getDate();
-    const totalCells = Math.ceil((startDow + daysInMonth) / 7) * 7;
+    const monthKey = `${monthlyYear}-${String(monthlyMonth + 1).padStart(2, '0')}`;
+    const prevDate = new Date(monthlyYear, monthlyMonth - 1, 1);
+    const prevMonthKey = `${prevDate.getFullYear()}-${String(prevDate.getMonth() + 1).padStart(2, '0')}`;
 
-    const cells = [];
-    for (let i = 0; i < totalCells; i++) {
-      const cellDate = new Date(monthlyYear, monthlyMonth, 1 - startDow + i);
-      const key = DateUtils.toDateKey(cellDate);
-      const isCurrentMonth = cellDate.getMonth() === monthlyMonth;
-      const memo = state.monthlyMemos[key] || '';
-      const studiedSec = TimerEngine.getTotalSecondsOnDate(key, state.profile.trackId);
-      cells.push({
-        key,
-        dayNum: cellDate.getDate(),
-        isCurrentMonth,
-        isToday: key === today,
-        isSelected: key === selectedCalendarKey,
-        memo,
-        studiedSec
-      });
-    }
+    const slots = Store.getMonthlySlots(monthKey);
+    const prevSlots = (Store.getState().monthlyPlans && Store.getState().monthlyPlans[prevMonthKey]) || [];
+    const prevUndone = prevSlots.filter((s) => s.text && s.text.trim() && !s.done);
 
-    const selectedMemo = state.monthlyMemos[selectedCalendarKey] || '';
-    const selectedStudied = TimerEngine.getTotalSecondsOnDate(selectedCalendarKey, state.profile.trackId);
-    const isCurrentMonthNow = monthlyYear === new Date().getFullYear() && monthlyMonth === new Date().getMonth();
+    const filledSlots = slots.filter((s) => s.text.trim().length > 0);
+    const doneCount = filledSlots.filter((s) => s.done).length;
+    const avgPct = filledSlots.length > 0
+      ? Math.round(filledSlots.reduce((sum, s) => sum + clampPct(s.percent), 0) / filledSlots.length)
+      : 0;
+
+    const now = new Date();
+    const isCurrentMonthNow = monthlyYear === now.getFullYear() && monthlyMonth === now.getMonth();
 
     bodyEl.innerHTML = `
       <div class="section-head" style="margin-bottom:14px;">
@@ -1109,54 +1136,63 @@
           <button type="button" class="icon-btn" id="monthPrevBtn" aria-label="이전 달">‹</button>
           <span class="date-nav-label mono">${monthlyYear}년 ${String(monthlyMonth + 1).padStart(2, '0')}월</span>
           <button type="button" class="icon-btn" id="monthNextBtn" aria-label="다음 달">›</button>
-          ${!isCurrentMonthNow ? '<button type="button" class="btn btn-secondary btn-sm" id="monthNowBtn">이번 달</button>' : ''}
+          ${!isCurrentMonthNow ? '<button type="button" class="btn btn-secondary btn-sm" id="monthNowBtn">이번 달</button>' : '<span class="badge badge-indigo">THIS MONTH</span>'}
         </div>
-        <span style="font-size:12px; color:var(--text-muted);">● 초록 점: 공부 기록 있는 날 · 날짜 클릭하여 목표 메모 작성</span>
+
+        <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
+          <span style="font-size:13px; color:var(--text-secondary);">
+            월간 달성률 <strong class="mono" id="monthlyAvgPctBadge" style="color:var(--accent);">${avgPct}%</strong>
+            <span class="badge badge-slate mono" style="margin-left:4px;">${doneCount}/${filledSlots.length || 7}</span>
+          </span>
+          ${prevUndone.length > 0 ? (Store.isPro()
+            ? `<button type="button" class="btn btn-secondary btn-sm" id="carryoverMonthlyBtn">지난달 미완료 ${prevUndone.length}개 이월</button>`
+            : `<button type="button" class="btn btn-secondary btn-sm" id="lockedMonthlyCarryBtn">🔒 지난달 미완료 이월</button>`) : ''}
+        </div>
       </div>
 
-      <div class="monthly-layout">
-        <section class="card calendar-card">
-          <div class="calendar-weekdays">
-            <span>일</span><span>월</span><span>화</span><span>수</span><span>목</span><span>금</span><span>토</span>
+      <section class="card weekly-card">
+        <div class="planner-card-head">
+          <div>
+            <h2 class="planner-card-title">${monthlyYear}년 ${monthlyMonth + 1}월 핵심 목표 7칸</h2>
+            <p class="section-subtitle">이번 달 반드시 달성할 큰 목표 7가지를 적고 달성률(%)과 완료 여부를 관리해 보세요. (날짜별 상세 메모는 일간 계획 탭에서 작성할 수 있습니다.)</p>
           </div>
-          <div class="calendar-grid" id="monthlyCalendarGrid">
-            ${cells.map((c) => `
-              <button type="button" class="cal-cell ${c.isCurrentMonth ? '' : 'other-month'} ${c.isToday ? 'is-today' : ''} ${c.isSelected ? 'is-selected' : ''}" data-cal-key="${c.key}">
-                <div class="cal-day-top">
-                  <span class="cal-day-num mono">${c.dayNum}</span>
-                  ${c.studiedSec > 0 ? '<span class="cal-study-dot" title="공부 기록 있음"></span>' : ''}
+        </div>
+
+        <div class="weekly-slots" id="monthlySlotsList">
+          <div class="weekly-slot-head">
+            <span>#</span>
+            <span>월간 목표 내용</span>
+            <span>달성률</span>
+            <span>지킴</span>
+          </div>
+          ${slots.map((slot, idx) => {
+            const pct = clampPct(slot.percent);
+            return `
+              <div class="weekly-slot ${slot.done ? 'done' : ''}" data-mslot-idx="${idx}">
+                <span class="weekly-slot-num mono">0${idx + 1}</span>
+                <input
+                  type="text"
+                  class="weekly-slot-input"
+                  data-mslot-input="${idx}"
+                  value="${escapeHtml(slot.text)}"
+                  placeholder="월간 목표 ${idx + 1} 입력 (예: 중급회계 전 범위 1회독 완료)..."
+                  maxlength="120"
+                />
+                <div class="pct-input-wrap" title="달성률(%) 입력">
+                  <input type="number" class="pct-input mono" data-mslot-pct="${idx}" min="0" max="100" step="5" value="${pct}" aria-label="월간 목표 ${idx + 1} 달성률" />
+                  <span class="pct-suffix">%</span>
                 </div>
-                <div class="cal-memo-preview">${c.memo ? escapeHtml(c.memo) : ''}</div>
-              </button>
-            `).join('')}
-          </div>
-        </section>
-
-        <aside class="card cal-memo-panel">
-          <div class="planner-card-head">
-            <h2 class="planner-card-title mono">${DateUtils.formatDateDisplay(selectedCalendarKey)}</h2>
-          </div>
-
-          <div style="font-size:12.5px; color:var(--text-secondary);">
-            해당 날짜 누적 공부시간: <strong class="mono" style="color:var(--text-primary);">${DateUtils.formatHMFromSec(selectedStudied)}</strong>
-          </div>
-
-          <div class="field-group">
-            <label class="field-label" for="monthlyMemoInput">날짜별 짧은 목표 메모</label>
-            <textarea
-              class="textarea"
-              id="monthlyMemoInput"
-              placeholder="예: 모의고사 1회 응시, 민법 총칙 1회독 완료..."
-              maxlength="200"
-            >${escapeHtml(selectedMemo)}</textarea>
-          </div>
-
-          <div style="display:flex; gap:8px; justify-content:space-between;">
-            <button type="button" class="btn btn-secondary btn-sm" id="clearMonthMemoBtn">메모 지우기</button>
-            <button type="button" class="btn btn-primary btn-sm" id="jumpToDailyBtn">일간 계획 보기 →</button>
-          </div>
-        </aside>
-      </div>
+                <div class="check-cell">
+                  <button type="button" class="todo-check" data-mslot-toggle="${idx}" aria-label="월간 목표 ${idx + 1} 지킴 체크">${slot.done ? '✓' : ''}</button>
+                </div>
+                <div class="plan-row-bar">
+                  <div class="plan-row-bar-fill ${pct >= 100 ? 'full' : ''}" data-mslot-bar="${idx}" style="width:${pct}%;"></div>
+                </div>
+              </div>
+            `;
+          }).join('')}
+        </div>
+      </section>
     `;
 
     bodyEl.querySelector('#monthPrevBtn').addEventListener('click', () => {
@@ -1176,43 +1212,96 @@
     const nowBtn = bodyEl.querySelector('#monthNowBtn');
     if (nowBtn) {
       nowBtn.addEventListener('click', () => {
-        const now = new Date();
-        monthlyYear = now.getFullYear();
-        monthlyMonth = now.getMonth();
-        selectedCalendarKey = today;
+        const cur = new Date();
+        monthlyYear = cur.getFullYear();
+        monthlyMonth = cur.getMonth();
         render(rootContainer);
       });
     }
 
-    bodyEl.querySelector('#monthlyCalendarGrid').addEventListener('click', (e) => {
-      const cell = e.target.closest('[data-cal-key]');
-      if (!cell) return;
-      selectedCalendarKey = cell.dataset.calKey;
-      const d = DateUtils.parseDateKey(selectedCalendarKey);
-      monthlyYear = d.getFullYear();
-      monthlyMonth = d.getMonth();
-      render(rootContainer);
-    });
+    const lockedMonthlyCarry = bodyEl.querySelector('#lockedMonthlyCarryBtn');
+    if (lockedMonthlyCarry) {
+      lockedMonthlyCarry.addEventListener('click', () => {
+        window.ExamLog.App.openPricingModal();
+        window.ExamLog.App.showToast('미완료 목표 자동 이월은 유료 패스 전용 기능입니다.');
+      });
+    }
 
-    const memoInput = bodyEl.querySelector('#monthlyMemoInput');
-    memoInput.addEventListener('input', () => {
-      const val = memoInput.value;
-      if (val.trim()) state.monthlyMemos[selectedCalendarKey] = val;
-      else delete state.monthlyMemos[selectedCalendarKey];
-      Store.save(false);
-      const cellPreview = bodyEl.querySelector(`[data-cal-key="${selectedCalendarKey}"] .cal-memo-preview`);
-      if (cellPreview) cellPreview.textContent = val;
-    });
+    const carryMonthlyBtn = bodyEl.querySelector('#carryoverMonthlyBtn');
+    if (carryMonthlyBtn) {
+      carryMonthlyBtn.addEventListener('click', () => {
+        let moved = 0;
+        prevUndone.forEach((item) => {
+          const emptySlot = slots.find((s) => !s.text.trim());
+          if (emptySlot) {
+            emptySlot.text = item.text;
+            emptySlot.percent = item.percent || 0;
+            emptySlot.done = false;
+            item.text = '';
+            item.percent = 0;
+            moved += 1;
+          }
+        });
+        Store.save(true);
+        window.ExamLog.App.showToast(
+          moved > 0
+            ? `지난달 미완료 목표 ${moved}개를 이번 달로 이월했습니다.`
+            : '이번 달 목표 7칸이 이미 가득 차 있습니다.'
+        );
+      });
+    }
 
-    bodyEl.querySelector('#clearMonthMemoBtn').addEventListener('click', () => {
-      delete state.monthlyMemos[selectedCalendarKey];
+    const mListEl = bodyEl.querySelector('#monthlySlotsList');
+    mListEl.addEventListener('click', (e) => {
+      const toggleBtn = e.target.closest('[data-mslot-toggle]');
+      if (!toggleBtn) return;
+      const idx = Number(toggleBtn.dataset.mslotToggle);
+      slots[idx].done = !slots[idx].done;
+      slots[idx].percent = slots[idx].done ? 100 : (slots[idx].percent === 100 ? 0 : slots[idx].percent);
       Store.save(true);
     });
 
-    bodyEl.querySelector('#jumpToDailyBtn').addEventListener('click', () => {
-      dailyDateKey = selectedCalendarKey;
-      activeSubTab = 'daily';
-      render(rootContainer);
+    mListEl.addEventListener('input', (e) => {
+      const textInput = e.target.closest('[data-mslot-input]');
+      if (textInput) {
+        const idx = Number(textInput.dataset.mslotInput);
+        slots[idx].text = textInput.value;
+        Store.save(false);
+        return;
+      }
+
+      const pctInput = e.target.closest('[data-mslot-pct]');
+      if (pctInput) {
+        const idx = Number(pctInput.dataset.mslotPct);
+        const pct = clampPct(pctInput.value);
+        slots[idx].percent = pct;
+        slots[idx].done = pct >= 100;
+        Store.save(false);
+
+        const bar = mListEl.querySelector(`[data-mslot-bar="${idx}"]`);
+        if (bar) {
+          bar.style.width = `${pct}%`;
+          bar.classList.toggle('full', pct >= 100);
+        }
+        const row = mListEl.querySelector(`[data-mslot-idx="${idx}"]`);
+        if (row) {
+          row.classList.toggle('done', slots[idx].done);
+          const chk = row.querySelector(`[data-mslot-toggle="${idx}"]`);
+          if (chk) chk.textContent = slots[idx].done ? '✓' : '';
+        }
+        const avgBadge = bodyEl.querySelector('#monthlyAvgPctBadge');
+        const filled = slots.filter((s) => s.text.trim().length > 0);
+        if (avgBadge) {
+          const avg = filled.length > 0
+            ? Math.round(filled.reduce((sum, s) => sum + clampPct(s.percent), 0) / filled.length)
+            : 0;
+          avgBadge.textContent = `${avg}%`;
+        }
+      }
+    });
+
+    mListEl.addEventListener('change', (e) => {
+      if (e.target.closest('[data-mslot-pct]')) Store.save(true);
     });
   }
 

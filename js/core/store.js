@@ -83,8 +83,9 @@
         awayLogs: []
       },
       dailyRecords: {}, // { 'YYYY-MM-DD': { subjectStudiedSec: {}, subjectPlannedMin: {}, todos: [] } }
-      weeklyPlans: {},  // { 'YYYY-MM-DD(Mon)': [{ text, done } x 5] }
-      monthlyMemos: {}, // { 'YYYY-MM-DD': string }
+      weeklyPlans: {},  // { 'YYYY-MM-DD(Mon)': [{ text, done, percent } x 5] }
+      monthlyPlans: {}, // { 'YYYY-MM': [{ text, done, percent } x 7] }
+      monthlyMemos: {}, // { 'YYYY-MM-DD': string } (shown in Daily Planner date memo)
       community: {
         postsByTrack: window.ExamLog.MockCommunity.buildSeedPosts()
       },
@@ -131,6 +132,7 @@
       },
       dailyRecords: raw.dailyRecords || {},
       weeklyPlans: raw.weeklyPlans || {},
+      monthlyPlans: raw.monthlyPlans || {},
       monthlyMemos: raw.monthlyMemos || {},
       community: {
         postsByTrack: mergedPostsByTrack
@@ -232,6 +234,24 @@
       }
     });
     return state.weeklyPlans[weekStartKey];
+  }
+
+  function getMonthlySlots(monthKey) {
+    if (!state.monthlyPlans || typeof state.monthlyPlans !== 'object') {
+      state.monthlyPlans = {};
+    }
+    if (!Array.isArray(state.monthlyPlans[monthKey])) {
+      state.monthlyPlans[monthKey] = Array.from({ length: 7 }, () => ({ text: '', done: false, percent: 0 }));
+    }
+    while (state.monthlyPlans[monthKey].length < 7) {
+      state.monthlyPlans[monthKey].push({ text: '', done: false, percent: 0 });
+    }
+    state.monthlyPlans[monthKey].forEach((s) => {
+      if (typeof s.percent !== 'number') {
+        s.percent = s.done ? 100 : 0;
+      }
+    });
+    return state.monthlyPlans[monthKey];
   }
 
   function getWeeklyTimetable(weekStartKey) {
@@ -956,6 +976,7 @@
     replaceState,
     getDayRecord,
     getWeeklySlots,
+    getMonthlySlots,
     getWeeklyTimetable,
     getSubjects,
     getAllSubjectsForTrack,
