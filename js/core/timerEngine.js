@@ -7,7 +7,6 @@
   const awayListeners = new Set();
   let intervalId = null;
   let hiddenAtMs = null;
-  let hiddenAllowedAppId = null;
 
   /**
    * Splits elapsed duration across midnight boundaries accurately so
@@ -217,7 +216,6 @@
       if (document.hidden) {
         if (state.activeTimer && state.focusGuard && state.focusGuard.enabled) {
           hiddenAtMs = Date.now();
-          hiddenAllowedAppId = state.focusGuard.activeAllowedAppId || null;
         }
         return;
       }
@@ -230,17 +228,20 @@
 
       if (hiddenAtMs && state.activeTimer && state.focusGuard && state.focusGuard.enabled) {
         const awaySec = Math.floor((Date.now() - hiddenAtMs) / 1000);
-        const usedAllowedId = hiddenAllowedAppId;
         hiddenAtMs = null;
-        hiddenAllowedAppId = null;
 
-        if (awaySec >= 3) {
+        if (awaySec >= 2) {
+          deductFromActiveSession(awaySec);
+          Store.recordAwayLog({
+            durationSec: awaySec,
+            status: 'blocked',
+            subjectId: state.activeTimer.subjectId
+          });
           awayListeners.forEach((fn) => {
             try {
               fn({
                 awaySec,
-                subjectId: state.activeTimer.subjectId,
-                usedAllowedAppId: usedAllowedId
+                subjectId: state.activeTimer.subjectId
               });
             } catch (e) {
               console.error(e);
@@ -249,7 +250,6 @@
         }
       } else {
         hiddenAtMs = null;
-        hiddenAllowedAppId = null;
       }
     });
   }

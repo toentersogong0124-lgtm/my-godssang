@@ -35,102 +35,12 @@
     openModal('settingsModal');
   }
 
-  function renderAllowedAppsModal() {
-    const body = document.getElementById('allowedAppsModalBody');
-    const Store = window.ExamLog.Store;
-    const { escapeHtml } = window.ExamLog.DateUtils;
-    const state = Store.getState();
-    const guard = state.focusGuard;
-
-    body.innerHTML = `
-      <div class="guard-notice-box">
-        <strong>원칙: 공부 중 다른 핸드폰 앱 사용 차단</strong><br />
-        아래에서 사용자가 직접 허락한 <strong>공부 관련 앱</strong>만 화이트리스트로 인정됩니다.
-        타이머 화면에서 허용 앱을 선택하고 이동하면 공부시간이 그대로 유지되며, 미허용 이탈 시 복귀할 때 차감 여부를 확인합니다.
-        <div style="margin-top:4px; opacity:0.8; font-size:11.5px;">
-          * 웹 브라우저 MVP에서는 화면 이탈 감지·시간 검증으로 동작하며, 추후 모바일 앱 패키징 시 OS 앱 잠금 API와 그대로 연동됩니다.
-        </div>
-      </div>
-
-      <div style="display:flex; align-items:center; justify-content:space-between; padding:10px 12px; border-radius:var(--radius-sm); background:var(--bg-elevated); border:1px solid var(--border);">
-        <div>
-          <div style="font-weight:700; font-size:13.5px;">타 앱 차단 집중 잠금 모드</div>
-          <div style="font-size:12px; color:var(--text-secondary);">공부 타이머 작동 중 허용되지 않은 이탈을 감지합니다.</div>
-        </div>
-        <button type="button" class="btn ${guard.enabled ? 'btn-primary' : 'btn-secondary'} btn-sm" id="toggleFocusGuardBtn">
-          ${guard.enabled ? '🔒 잠금 ON' : '🔓 잠금 OFF'}
-        </button>
-      </div>
-
-      <form id="addAllowedAppForm" style="display:flex; gap:8px; flex-wrap:wrap;">
-        <input type="text" class="input" id="newAllowedAppName" placeholder="허용할 공부 앱 이름 (예: 메가스터디, 안키, 스캔앱)" maxlength="24" style="flex:1; min-width:180px;" required />
-        <select class="select" id="newAllowedAppCat" style="width:110px;">
-          <option value="필기">필기</option>
-          <option value="강의">강의</option>
-          <option value="사전">사전</option>
-          <option value="교재">교재</option>
-          <option value="도구">도구</option>
-        </select>
-        <button type="submit" class="btn btn-primary">허용 앱 추가</button>
-      </form>
-
-      <div class="field-group">
-        <div class="field-label">허용 앱 목록 (클릭하여 공부 관련 앱으로 허락/해제)</div>
-        <div class="allowed-app-grid" id="allowedAppGrid">
-          ${guard.allowedApps.map((app) => `
-            <div class="allowed-app-row ${app.enabled ? 'enabled' : ''}" data-toggle-app="${app.id}">
-              <div class="allowed-app-left">
-                <span class="todo-check" style="${app.enabled ? 'background:var(--success); border-color:var(--success); color:#fff;' : ''}">${app.enabled ? '✓' : ''}</span>
-                <div style="min-width:0;">
-                  <div class="allowed-app-name">${escapeHtml(app.name)}</div>
-                  <div style="font-size:11px; color:var(--text-muted);">${escapeHtml(app.category)} · ${app.enabled ? '허용됨' : '차단됨'}</div>
-                </div>
-              </div>
-              ${!app.isPreset ? `<button type="button" class="btn btn-danger btn-sm" data-del-app="${app.id}" style="padding:2px 7px;">×</button>` : ''}
-            </div>
-          `).join('')}
-        </div>
-      </div>
-    `;
-
-    body.querySelector('#toggleFocusGuardBtn').addEventListener('click', () => {
-      Store.setFocusGuardEnabled(!guard.enabled);
-      renderAllowedAppsModal();
-      showToast(Store.getState().focusGuard.enabled ? '타 앱 차단 원칙을 켰습니다.' : '집중 잠금 모드를 껐습니다.');
-    });
-
-    body.querySelector('#addAllowedAppForm').addEventListener('submit', (e) => {
-      e.preventDefault();
-      const nameInput = body.querySelector('#newAllowedAppName');
-      const catSelect = body.querySelector('#newAllowedAppCat');
-      const name = nameInput.value.trim();
-      if (!name) return;
-      Store.addAllowedApp(name, catSelect.value);
-      nameInput.value = '';
-      renderAllowedAppsModal();
-      showToast(`'${name}' 앱을 공부 허용 앱으로 등록했습니다.`);
-    });
-
-    body.querySelector('#allowedAppGrid').addEventListener('click', (e) => {
-      const delBtn = e.target.closest('[data-del-app]');
-      if (delBtn) {
-        e.stopPropagation();
-        Store.deleteAllowedApp(delBtn.dataset.delApp);
-        renderAllowedAppsModal();
-        showToast('허용 앱을 삭제했습니다.');
-        return;
-      }
-      const row = e.target.closest('[data-toggle-app]');
-      if (row) {
-        Store.toggleAllowedApp(row.dataset.toggleApp);
-        renderAllowedAppsModal();
-      }
-    });
-  }
-
-  function openAllowedAppsModal() {
-    renderAllowedAppsModal();
-    openModal('allowedAppsModal');
+  function openPhotoLightbox(src, title) {
+    const img = document.getElementById('photoLightboxImg');
+    const titleEl = document.getElementById('photoLightboxTitle');
+    if (img) img.src = src || '';
+    if (titleEl) titleEl.textContent = title || 'AI 공부 인증 사진';
+    openModal('photoLightboxModal');
   }
 
   function renderPricingModal() {
@@ -435,93 +345,9 @@
     setTimeout(() => document.getElementById('ttTitleInput').focus(), 40);
   }
 
-  function handleAwayReturn({ awaySec, subjectId, usedAllowedAppId }) {
-    const Store = window.ExamLog.Store;
+  function handleAwayReturn({ awaySec }) {
     const DateUtils = window.ExamLog.DateUtils;
-    const { escapeHtml } = DateUtils;
-    const state = Store.getState();
-
-    // If user had explicitly toggled an allowed study app before leaving -> auto-approve!
-    if (usedAllowedAppId) {
-      const allowedApp = state.focusGuard.allowedApps.find((a) => a.id === usedAllowedAppId && a.enabled);
-      if (allowedApp) {
-        Store.recordAwayLog({
-          durationSec: awaySec,
-          status: 'allowed',
-          appName: allowedApp.name,
-          subjectId
-        });
-        showToast(`'${allowedApp.name}' 사용(${DateUtils.formatHMS(awaySec)}) — 공부시간 인정됨`);
-        return;
-      }
-    }
-
-    // Otherwise show Unapproved Away Guard Modal
-    const body = document.getElementById('awayGuardBody');
-    const enabledApps = Store.getEnabledAllowedApps();
-    const sub = Store.findSubjectById(subjectId);
-
-    body.innerHTML = `
-      <div class="away-warning-banner">
-        <strong>${escapeHtml(sub ? sub.name : '공부')}</strong> 측정 중 허용 앱 선택 없이
-        <strong class="mono">${DateUtils.formatHMS(awaySec)}</strong> 동안 화면을 이탈했습니다.<br />
-        원칙상 공부 외 타 앱 사용 시간은 제외됩니다.
-      </div>
-
-      ${enabledApps.length > 0 ? `
-        <div class="field-group">
-          <div class="field-label">허용된 공부 앱 사용이었다면 선택해서 공부시간 인정받기</div>
-          <div class="chip-bar" id="awayApproveChips">
-            ${enabledApps.map((app) => `
-              <button type="button" class="chip" data-approve-app="${app.id}">
-                ✓ ${escapeHtml(app.name)} 사용이었음
-              </button>
-            `).join('')}
-          </div>
-        </div>
-      ` : ''}
-
-      <div style="display:flex; gap:8px; justify-content:space-between; flex-wrap:wrap; border-top:1px solid var(--border); padding-top:12px;">
-        <button type="button" class="btn btn-secondary btn-sm" id="awayManageAppsBtn">허용 앱 설정</button>
-        <button type="button" class="btn btn-danger" id="awayExcludeTimeBtn">이탈 시간(${DateUtils.formatHMS(awaySec)}) 제외하고 복귀</button>
-      </div>
-    `;
-
-    openModal('awayGuardModal');
-
-    const chips = body.querySelector('#awayApproveChips');
-    if (chips) {
-      chips.addEventListener('click', (e) => {
-        const btn = e.target.closest('[data-approve-app]');
-        if (!btn) return;
-        const app = enabledApps.find((a) => a.id === btn.dataset.approveApp);
-        Store.recordAwayLog({
-          durationSec: awaySec,
-          status: 'allowed',
-          appName: app ? app.name : '공부 앱',
-          subjectId
-        });
-        closeModal('awayGuardModal');
-        showToast(`'${app ? app.name : '공부 앱'}' 사용으로 인정되어 공부시간이 유지됩니다.`);
-      });
-    }
-
-    body.querySelector('#awayManageAppsBtn').addEventListener('click', () => {
-      closeModal('awayGuardModal');
-      openAllowedAppsModal();
-    });
-
-    body.querySelector('#awayExcludeTimeBtn').addEventListener('click', () => {
-      window.ExamLog.TimerEngine.deductFromActiveSession(awaySec);
-      Store.recordAwayLog({
-        durationSec: awaySec,
-        status: 'excluded',
-        appName: '미허용 이탈',
-        subjectId
-      });
-      closeModal('awayGuardModal');
-      showToast(`미허용 이탈 ${DateUtils.formatHMS(awaySec)}을 공부시간에서 제외했습니다.`);
-    });
+    showToast(`다른 화면 이동(${DateUtils.formatHMS(awaySec)}) — 공부시간에서 자동 제외되었습니다.`);
   }
 
   function openPlanEditModal(subjectId, dateKey) {
@@ -871,7 +697,7 @@
       showToast,
       switchTab,
       openSettingsModal,
-      openAllowedAppsModal,
+      openPhotoLightbox,
       openPricingModal,
       openDdayModal,
       openCustomTrackModal,
@@ -886,7 +712,7 @@
         swRefreshing = true;
         window.location.reload();
       });
-      navigator.serviceWorker.register('./sw.js?v=20261228c').then((reg) => {
+      navigator.serviceWorker.register('./sw.js?v=20261228d').then((reg) => {
         reg.update().catch(() => {});
       }).catch(() => {});
     }

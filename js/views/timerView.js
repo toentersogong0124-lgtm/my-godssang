@@ -93,9 +93,7 @@
     const totalPlannedMin = allTrackSubjects.reduce((sum, s) => sum + (dayRec.subjectPlannedMin[s.id] || 0), 0);
     const overallPct = totalPlannedMin > 0 ? Math.min(100, Math.round((totalTodaySec / (totalPlannedMin * 60)) * 100)) : 0;
 
-    const guard = state.focusGuard || { enabled: true, allowedApps: [], activeAllowedAppId: null };
-    const enabledApps = Store.getEnabledAllowedApps();
-    const activeAllowedApp = enabledApps.find((a) => a.id === guard.activeAllowedAppId) || null;
+    const guard = state.focusGuard || { enabled: true };
 
     const MOTIVATION_QUOTES = [
       '변화 속에서도 계속 걷는다. 함께.',
@@ -140,38 +138,21 @@
         </div>
       </div>
 
-      <!-- FOCUS GUARD & ALLOWED STUDY APPS BAR -->
+      <!-- WEB TAB AWAY TIME-BLOCK BAR -->
       <div class="focus-guard-bar ${guard.enabled ? 'is-enforced' : ''}" id="focusGuardBar">
         <div class="focus-guard-top">
           <div class="focus-guard-status">
-            <span class="badge ${guard.enabled ? 'badge-indigo' : 'badge-slate'}">${guard.enabled ? '🔒 타 앱 차단 원칙 ON' : '🔓 타 앱 차단 OFF'}</span>
+            <span class="badge ${guard.enabled ? 'badge-indigo' : 'badge-slate'}">${guard.enabled ? '● 화면 이탈 시 시간 차단 ON' : '○ 화면 이탈 시 시간 차단 OFF'}</span>
             <span style="font-size:12.5px; color:var(--text-secondary); font-weight:500;">
               ${guard.enabled
-                ? (activeAllowedApp
-                    ? `현재 <strong style="color:var(--success-text);">${escapeHtml(activeAllowedApp.name)}</strong> 사용 허용 중 (공부시간 인정)`
-                    : `공부 중 타 앱은 원칙 차단 · 아래 허용 앱 선택 시 공부시간 인정`)
-                : '집중 잠금이 꺼져 있어 모든 이탈 시간이 그대로 누적됩니다.'}
+                ? '다른 웹 탭이나 화면으로 이동하면 해당 시간은 공부시간에서 자동으로 제외됩니다.'
+                : '다른 화면으로 이동해도 공부시간이 그대로 계속 누적됩니다.'}
             </span>
           </div>
-          <button type="button" class="btn btn-secondary btn-sm" id="openAllowedAppsBtn">허용 앱 관리 (${enabledApps.length})</button>
+          <button type="button" class="btn ${guard.enabled ? 'btn-secondary' : 'btn-primary'} btn-sm" id="toggleWebFocusGuardBtn">
+            ${guard.enabled ? '차단 끄기' : '차단 켜기'}
+          </button>
         </div>
-
-        ${guard.enabled ? `
-          <div class="focus-guard-apps" id="quickAllowedAppsBar">
-            <span style="font-size:11.5px; color:var(--text-muted); margin-right:2px;">허용된 공부 앱:</span>
-            ${enabledApps.length === 0
-              ? '<span style="font-size:12px; color:var(--text-muted);">허용된 앱 없음 (모든 타 앱 차단)</span>'
-              : enabledApps.map((app) => {
-                  const isUsing = guard.activeAllowedAppId === app.id;
-                  return `
-                    <button type="button" class="allowed-app-chip ${isUsing ? 'is-using' : ''}" data-use-allowed-app="${app.id}" title="클릭 후 해당 공부 앱을 사용하면 공부시간으로 인정됩니다">
-                      <span>${isUsing ? '✓ ' : ''}${escapeHtml(app.name)}</span>
-                      <span style="font-size:10.5px; opacity:0.75;">${escapeHtml(app.category)}</span>
-                    </button>
-                  `;
-                }).join('')}
-          </div>
-        ` : ''}
       </div>
 
       ${track.noFixedSubjects && track.notice ? `
@@ -336,27 +317,16 @@
       });
     }
 
-    const allowedAppsBtn = container.querySelector('#openAllowedAppsBtn');
-    if (allowedAppsBtn) {
-      allowedAppsBtn.addEventListener('click', () => {
-        window.ExamLog.App.openAllowedAppsModal();
-      });
-    }
-
-    const quickAppsBar = container.querySelector('#quickAllowedAppsBar');
-    if (quickAppsBar) {
-      quickAppsBar.addEventListener('click', (e) => {
-        const chip = e.target.closest('[data-use-allowed-app]');
-        if (!chip) return;
-        const appId = chip.dataset.useAllowedApp;
-        const wasActive = state.focusGuard.activeAllowedAppId === appId;
-        Store.setActiveAllowedApp(appId);
-        const appObj = state.focusGuard.allowedApps.find((a) => a.id === appId);
-        if (!wasActive && appObj) {
-          window.ExamLog.App.showToast(`'${appObj.name}' 사용 허용 모드 ON (화면 이동 시 공부시간 인정)`);
-        } else {
-          window.ExamLog.App.showToast('허용 앱 사용 모드를 해제했습니다.');
-        }
+    const toggleGuardBtn = container.querySelector('#toggleWebFocusGuardBtn');
+    if (toggleGuardBtn) {
+      toggleGuardBtn.addEventListener('click', () => {
+        const next = !guard.enabled;
+        Store.setFocusGuardEnabled(next);
+        window.ExamLog.App.showToast(
+          next
+            ? '다른 화면으로 이동 시 공부시간 자동 차단을 켰습니다.'
+            : '화면 이탈 시 공부시간 자동 차단을 껐습니다.'
+        );
       });
     }
 

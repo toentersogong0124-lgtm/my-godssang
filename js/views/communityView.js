@@ -14,7 +14,16 @@
   let lastProfileTrackId = null;
   let activeCategory = 'all';
   let composerCategory = 'free';
+  let draftPostText = '';
   const commentOpenState = new Map();
+
+  // AI-verified study photo draft state
+  let photoDraft = {
+    status: 'idle', // 'idle' | 'verifying' | 'approved' | 'rejected' | 'error'
+    dataUrl: '',
+    category: '',
+    reason: ''
+  };
 
   // Firestore real-time state
   let unsubscribeFirestore = null;
@@ -22,6 +31,60 @@
   let cloudPosts = null; // null = not connected/error, Array = live Firestore posts
   let cloudStatus = 'connecting'; // 'live' | 'fallback' | 'connecting'
   let lastContainer = null;
+
+  function resetPhotoDraft() {
+    photoDraft = { status: 'idle', dataUrl: '', category: '', reason: '' };
+  }
+
+  function compressStudyPhoto(file) {
+    return new Promise((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onerror = () => reject(new Error('이미지 파일을 읽지 못했습니다.'));
+      reader.onload = () => {
+        const img = new Image();
+        img.onerror = () => reject(new Error('올바른 이미지 파일이 아닙니다.'));
+        img.onload = () => {
+          const maxDim = 920;
+          let { width, height } = img;
+          if (width > maxDim || height > maxDim) {
+            if (width >= height) {
+              height = Math.round((height * maxDim) / width);
+              width = maxDim;
+            } else {
+              width = Math.round((width * maxDim) / height);
+              height = maxDim;
+            }
+          }
+          const canvas = document.createElement('canvas');
+          canvas.width = width;
+          canvas.height = height;
+          const ctx = canvas.getContext('2d');
+          ctx.drawImage(img, 0, 0, width, height);
+
+          let out = canvas.toDataURL('image/jpeg', 0.78);
+          if (out.length > 340000) {
+            out = canvas.toDataURL('image/jpeg', 0.6);
+          }
+          resolve(out);
+        };
+        img.src = String(reader.result);
+      };
+      reader.readAsDataURL(file);
+    });
+  }
+
+  async function verifyStudyPhotoWithApi(imageDataUrl) {
+    const res = await fetch('/api/verify-study-photo', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ imageDataUrl })
+    });
+    const payload = await res.json().catch(() => ({}));
+    if (!res.ok || !payload.ok) {
+      throw new Error(payload.error || `AI 사진 판별 요청에 실패했습니다 (${res.status}).`);
+    }
+    return payload;
+  }
 
   function ensureCloudSubscription(trackId) {
     const Firebase = window.ExamLog.Firebase;
@@ -61,6 +124,54 @@
         }
       }
     );
+  }
+
+  function renderPhotoDraftBox(escapeHtml) {
+    if (photoDraft.status === 'idle') return '';
+
+    if (photoDraft.status === 'verifying') {
+      return `
+        <div class="composer-photo-box is-verifying">
+          <img class="composer-photo-thumb" src="${escapeHtml(photoDraft.dataUrl)}" alt="검수 중 사진" />
+          <div class="composer-photo-info">
+            <div style="font-size:13px; font-weight:700; color:var(--text-primary);">🔍 AI가 공부 관련 사진인지 판별 중...</div>
+            <div style="font-size:12px; color:var(--text-secondary);">책상 위 교재, 필기·펜, 노트·플래너, 인강 화면 여부를 확인하고 있습니다.</div>
+          </div>
+        </div>
+      `;
+    }
+
+    if (photoDraft.status === 'approved') {
+      return `
+        <div class="composer-photo-box is-approved">
+          <img class="composer-photo-thumb" src="${escapeHtml(photoDraft.dataUrl)}" alt="AI 인증 완료 사진" />
+          <div class="composer-photo-info">
+            <div style="display:flex; align-items:center; gap:6px; flex-wrap:wrap;">
+              <span class="badge badge-emerald">✓ AI 공부 인증 통과</span>
+              ${photoDraft.category ? `<span class="badge badge-slate">${escapeHtml(photoDraft.category)}</span>` : ''}
+            </div>
+            <div style="font-size:12px; color:var(--text-secondary); margin-top:3px;">${escapeHtml(photoDraft.reason)}</div>
+          </div>
+          <button type="button" class="btn btn-secondary btn-sm" id="removeDraftPhotoBtn">사진 제거</button>
+        </div>
+      `;
+    }
+
+    // rejected or error
+    return `
+      <div class="composer-photo-box is-rejected">
+        <div class="composer-photo-info">
+          <div style="font-size:13px; font-weight:700; color:var(--danger-text);">
+            ${photoDraft.status === 'rejected' ? '⛔ 공부와 무관한 사진은 업로드할 수 없습니다' : '⚠️ AI 공부 사진 판별 불가'}
+          </div>
+          <div style="font-size:12px; color:var(--text-secondary); margin-top:2px;">${escapeHtml(photoDraft.reason)}</div>
+          ${photoDraft.status === 'rejected'
+            ? '<div style="font-size:11.5px; color:var(--text-muted); margin-top:4px;">허용 예시: 책상 위 펼쳐진 교재·문제집, 펜으로 필기하는 손, 노트·플래너, 독서실 책상, 인강 화면</div>'
+            : ''}
+        </div>
+        <button type="button" class="btn btn-secondary btn-sm" id="removeDraftPhotoBtn">닫기</button>
+      </div>
+    `;
   }
 
   function render(container) {
@@ -111,7 +222,7 @@
           <p class="section-subtitle">같은 목표를 준비하는 사람들과 공부 인증, 질문, 수험 정보를 실시간으로 나눠보세요.</p>
         </div>
         <div style="display:flex; align-items:center; gap:6px; flex-wrap:wrap;">
-          ${isAdmin ? '<span class="badge badge-indigo">🛡️ 관리자 권한 활성</span>' : ''}
+          ${isAdmin ? '<span class="badge badge-admin">🛡️ 관리자</span>' : ''}
           <span class="badge ${isCloudLive ? 'badge-emerald' : 'badge-slate'}">
             ${isCloudLive ? '● 실시간 DB 연동' : '로컬 라운지'}
           </span>
@@ -148,13 +259,13 @@
           </div>
         ` : ''}
 
-        <!-- POST COMPOSER (100% FREE FOR ALL USERS) -->
+        <!-- POST COMPOSER (100% FREE + AI STUDY PHOTO VERIFICATION) -->
         <form class="card community-composer" id="communityPostForm">
           <div class="composer-top">
             <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
               <span class="post-avatar">${state.profile.avatarUrl ? `<img src="${escapeHtml(state.profile.avatarUrl)}" alt="내 프로필" />` : escapeHtml((state.profile.nickname || '나').slice(0, 1))}</span>
               <strong style="font-size:13.5px;">${escapeHtml(state.profile.nickname || '열공수험생')}</strong>
-              ${isAdmin ? '<span class="badge badge-indigo">🛡️ 관리자</span>' : ''}
+              ${isAdmin ? '<span class="badge badge-admin">🛡️ 관리자</span>' : ''}
               ${state.profile.customBadge && isPro ? `<span class="badge badge-gold">${escapeHtml(state.profile.customBadge)}</span>` : (isLifetime ? '<span class="badge badge-gold">👑 평생 회원</span>' : '')}
               <span style="font-size:12px; color:var(--text-muted);">· ${escapeHtml(track.name)}</span>
             </div>
@@ -169,17 +280,27 @@
           <textarea
             class="textarea"
             id="communityPostInput"
-            placeholder="${escapeHtml(track.name)}에서 나누고 싶은 이야기를 자유롭게 남겨보세요..."
+            placeholder="${isAdmin ? '관리자 공지나 수험생들과 나누고 싶은 이야기를 자유롭게 남겨보세요...' : `${escapeHtml(track.name)}에서 나누고 싶은 이야기를 자유롭게 남겨보세요...`}"
             maxlength="500"
             required
-          ></textarea>
+          >${escapeHtml(draftPostText)}</textarea>
+
+          ${renderPhotoDraftBox(escapeHtml)}
 
           <div class="composer-bottom">
-            <label class="attach-study-label">
-              <input type="checkbox" id="attachStudyBadgeChk" ${composerCategory === 'study_log' ? 'checked' : ''} />
-              <span>내 오늘 공부시간 배지 첨부 <strong class="mono" style="color:var(--accent);">(${todayBadgeText})</strong></span>
-            </label>
-            <button type="submit" class="btn btn-primary" id="communitySubmitBtn">글 남기기</button>
+            <div style="display:flex; align-items:center; gap:10px; flex-wrap:wrap;">
+              <button type="button" class="btn btn-secondary btn-sm" id="attachStudyPhotoBtn" ${photoDraft.status === 'verifying' ? 'disabled' : ''}>
+                📷 공부 사진 첨부 (AI 인증)
+              </button>
+              <input type="file" id="communityPhotoInput" accept="image/jpeg,image/png,image/webp" style="display:none;" />
+              <label class="attach-study-label">
+                <input type="checkbox" id="attachStudyBadgeChk" ${composerCategory === 'study_log' ? 'checked' : ''} />
+                <span>오늘 공부시간 배지 <strong class="mono" style="color:var(--accent);">(${todayBadgeText})</strong></span>
+              </label>
+            </div>
+            <button type="submit" class="btn btn-primary" id="communitySubmitBtn" ${photoDraft.status === 'verifying' ? 'disabled' : ''}>
+              ${photoDraft.status === 'verifying' ? '사진 판별 중...' : '글 남기기'}
+            </button>
           </div>
         </form>
 
@@ -206,13 +327,15 @@
               ? commentOpenState.get(post.id)
               : comments.length > 0;
             const isSeedPost = String(post.id).startsWith('seed_');
+            const showPostAdminBadge = Boolean(post.isAdminAuthor || (post.isMine && isAdmin));
+
             return `
               <article class="card post-card" data-post-id="${post.id}">
                 <div class="post-head">
                   <div class="post-author-row">
                     <span class="post-avatar">${post.authorPhoto ? `<img src="${escapeHtml(post.authorPhoto)}" alt="프로필" />` : escapeHtml((post.author || '?').slice(0, 1))}</span>
                     <span class="post-author">${escapeHtml(post.author)}</span>
-                    ${post.isAdminAuthor ? '<span class="badge badge-indigo">🛡️ 관리자</span>' : ''}
+                    ${showPostAdminBadge ? '<span class="badge badge-admin">🛡️ 관리자</span>' : ''}
                     ${post.authorTier === 'lifetime' ? '<span class="badge badge-gold">👑 평생 회원</span>' : ''}
                     <span class="badge ${catMeta.badgeClass}">${catMeta.label}</span>
                     ${post.studyBadge ? `<span class="badge badge-emerald mono">⏱ ${escapeHtml(post.studyBadge)}</span>` : ''}
@@ -225,6 +348,19 @@
                 </div>
 
                 <div class="post-content">${escapeHtml(post.content)}</div>
+
+                ${post.imageUrl ? `
+                  <div class="post-study-photo-wrap">
+                    <img
+                      class="post-study-photo"
+                      src="${escapeHtml(post.imageUrl)}"
+                      alt="AI 공부 인증 사진"
+                      data-zoom-photo="1"
+                      data-zoom-title="${escapeHtml(`${post.author}님의 공부 인증${post.imageVerifiedLabel ? ` (${post.imageVerifiedLabel})` : ''}`)}"
+                    />
+                    <span class="post-photo-badge">✓ AI 공부 인증${post.imageVerifiedLabel ? ` · ${escapeHtml(post.imageVerifiedLabel)}` : ''}</span>
+                  </div>
+                ` : ''}
 
                 <div class="post-actions">
                   <button type="button" class="post-act-btn ${post.likedByMe ? 'liked' : ''}" data-like-post="${post.id}" data-is-seed="${isSeedPost ? '1' : '0'}">
@@ -239,21 +375,24 @@
 
                 ${isOpen ? `
                   <div class="comments-box">
-                    ${comments.map((c) => `
-                      <div class="comment-item">
-                        <div>
-                          <span class="comment-author">${escapeHtml(c.author)}</span>
-                          ${c.isAdminAuthor ? '<span class="badge badge-indigo" style="margin-right:5px; font-size:10px;">🛡️ 관리자</span>' : ''}
-                          ${c.authorTier === 'lifetime' ? '<span class="badge badge-gold" style="margin-right:5px; font-size:10px;">👑 평생</span>' : ''}
-                          <span class="comment-text">${escapeHtml(c.text)}</span>
+                    ${comments.map((c) => {
+                      const showCmtAdminBadge = Boolean(c.isAdminAuthor || (c.isMine && isAdmin));
+                      return `
+                        <div class="comment-item">
+                          <div>
+                            <span class="comment-author">${escapeHtml(c.author)}</span>
+                            ${showCmtAdminBadge ? '<span class="badge badge-admin" style="margin-right:5px; font-size:10px;">🛡️ 관리자</span>' : ''}
+                            ${c.authorTier === 'lifetime' ? '<span class="badge badge-gold" style="margin-right:5px; font-size:10px;">👑 평생</span>' : ''}
+                            <span class="comment-text">${escapeHtml(c.text)}</span>
+                          </div>
+                          <div style="display:flex; align-items:center; gap:5px; flex-shrink:0;">
+                            <span class="post-time">${DateUtils.formatRelativeTime(c.createdAt)}</span>
+                            ${isAdmin && !c.isMine ? `<button type="button" class="post-act-btn" data-ban-user-uid="${escapeHtml(c.authorUid || '')}" data-ban-user-email="${escapeHtml(c.authorEmail || '')}" data-ban-user-name="${escapeHtml(c.author || '')}" style="padding:1px 6px; font-size:11px; color:var(--danger-text);" title="회원 자격 박탈">박탈</button>` : ''}
+                            ${(c.isMine || isAdmin) ? `<button type="button" class="post-act-btn" data-del-comment="${c.id}" data-parent-post="${post.id}" data-is-seed="${isSeedPost ? '1' : '0'}" style="padding:1px 6px; color:var(--danger-text);" title="댓글 삭제">×</button>` : ''}
+                          </div>
                         </div>
-                        <div style="display:flex; align-items:center; gap:5px; flex-shrink:0;">
-                          <span class="post-time">${DateUtils.formatRelativeTime(c.createdAt)}</span>
-                          ${isAdmin && !c.isMine ? `<button type="button" class="post-act-btn" data-ban-user-uid="${escapeHtml(c.authorUid || '')}" data-ban-user-email="${escapeHtml(c.authorEmail || '')}" data-ban-user-name="${escapeHtml(c.author || '')}" style="padding:1px 6px; font-size:11px; color:var(--danger-text);" title="회원 자격 박탈">박탈</button>` : ''}
-                          ${(c.isMine || isAdmin) ? `<button type="button" class="post-act-btn" data-del-comment="${c.id}" data-parent-post="${post.id}" data-is-seed="${isSeedPost ? '1' : '0'}" style="padding:1px 6px; color:var(--danger-text);" title="댓글 삭제">×</button>` : ''}
-                        </div>
-                      </div>
-                    `).join('')}
+                      `;
+                    }).join('')}
 
                     <form class="comment-form" data-comment-form="${post.id}" data-is-seed="${isSeedPost ? '1' : '0'}">
                       <input type="text" class="input" placeholder="${isAdmin ? '🛡️ 관리자 권한으로 댓글을 입력하고 Enter...' : '댓글을 입력하고 Enter...'}" maxlength="200" required style="padding:7px 10px; font-size:13px;" />
@@ -332,15 +471,84 @@
       });
     }
 
+    const postTextarea = container.querySelector('#communityPostInput');
+    if (postTextarea) {
+      postTextarea.addEventListener('input', () => {
+        draftPostText = postTextarea.value;
+      });
+    }
+
+    // Study Photo Attachment + AI Vision Verification
+    const attachPhotoBtn = container.querySelector('#attachStudyPhotoBtn');
+    const photoInput = container.querySelector('#communityPhotoInput');
+    if (attachPhotoBtn && photoInput) {
+      attachPhotoBtn.addEventListener('click', () => photoInput.click());
+      photoInput.addEventListener('change', async (e) => {
+        const file = e.target.files && e.target.files[0];
+        e.target.value = '';
+        if (!file) return;
+
+        try {
+          const compressed = await compressStudyPhoto(file);
+          photoDraft = { status: 'verifying', dataUrl: compressed, category: '', reason: '' };
+          render(container);
+
+          const result = await verifyStudyPhotoWithApi(compressed);
+          if (result.approved) {
+            photoDraft = {
+              status: 'approved',
+              dataUrl: compressed,
+              category: result.category || '공부 인증',
+              reason: result.reason || '공부 관련 사진으로 인증되었습니다.'
+            };
+            composerCategory = 'study_log';
+            window.ExamLog.App.showToast(`✓ AI 공부 사진 인증 통과 (${photoDraft.category})`);
+          } else {
+            photoDraft = {
+              status: 'rejected',
+              dataUrl: '',
+              category: result.category || '공부 무관',
+              reason: result.reason || '책상 위 교재나 필기 모습 등 공부 관련 요소가 확인되지 않았습니다.'
+            };
+            window.ExamLog.App.showToast('⛔ 공부 관련 사진만 첨부할 수 있습니다.');
+          }
+          render(container);
+        } catch (err) {
+          photoDraft = {
+            status: 'error',
+            dataUrl: '',
+            category: '',
+            reason: (err && err.message) || 'AI 사진 판별 서버와 통신하지 못했습니다.'
+          };
+          render(container);
+          window.ExamLog.App.showToast('AI 사진 판별에 실패했습니다.');
+        }
+      });
+    }
+
+    const removeDraftPhotoBtn = container.querySelector('#removeDraftPhotoBtn');
+    if (removeDraftPhotoBtn) {
+      removeDraftPhotoBtn.addEventListener('click', () => {
+        resetPhotoDraft();
+        render(container);
+      });
+    }
+
     const postForm = container.querySelector('#communityPostForm');
     if (postForm) {
       postForm.addEventListener('submit', async (e) => {
         e.preventDefault();
+        if (photoDraft.status === 'verifying') {
+          window.ExamLog.App.showToast('AI가 공부 사진 여부를 판별하는 중입니다. 잠시만 기다려 주세요.');
+          return;
+        }
         const textarea = container.querySelector('#communityPostInput');
         const submitBtn = container.querySelector('#communitySubmitBtn');
         const content = textarea.value.trim();
         if (!content) return;
         const attach = container.querySelector('#attachStudyBadgeChk').checked;
+        const verifiedImageUrl = photoDraft.status === 'approved' ? photoDraft.dataUrl : '';
+        const verifiedLabel = photoDraft.status === 'approved' ? (photoDraft.category || '공부 인증') : '';
 
         if (isCloudLive && Firebase && Firebase.getCurrentUser()) {
           submitBtn.disabled = true;
@@ -351,13 +559,17 @@
               authorTier: Store.getTier(),
               category: composerCategory,
               content,
-              studyBadge: attach ? todayBadgeText : ''
+              studyBadge: attach ? todayBadgeText : '',
+              imageUrl: verifiedImageUrl,
+              imageVerifiedLabel: verifiedLabel
             });
             commentOpenState.set(newId, true);
+            draftPostText = '';
+            resetPhotoDraft();
             textarea.value = '';
             window.ExamLog.App.showToast('실시간 커뮤니티에 게시글이 등록되었습니다!');
           } catch (err) {
-            window.ExamLog.App.showToast('Firestore 저장 실패: 보안 규칙을 확인해 주세요.');
+            window.ExamLog.App.showToast(`Firestore 저장 실패: ${(err && err.message) || '보안 규칙을 확인해 주세요.'}`);
           } finally {
             submitBtn.disabled = false;
           }
@@ -367,9 +579,13 @@
         const created = Store.CommunityAPI.addPost(viewingTrackId, {
           category: composerCategory,
           content,
-          studyBadge: attach ? todayBadgeText : ''
+          studyBadge: attach ? todayBadgeText : '',
+          imageUrl: verifiedImageUrl,
+          imageVerifiedLabel: verifiedLabel
         });
         commentOpenState.set(created.id, true);
+        draftPostText = '';
+        resetPhotoDraft();
         window.ExamLog.App.showToast('게시글이 등록되었습니다.');
       });
     }
@@ -383,6 +599,12 @@
 
     const postList = container.querySelector('#communityPostList');
     postList.addEventListener('click', async (e) => {
+      const zoomImg = e.target.closest('[data-zoom-photo]');
+      if (zoomImg) {
+        window.ExamLog.App.openPhotoLightbox(zoomImg.getAttribute('src'), zoomImg.dataset.zoomTitle);
+        return;
+      }
+
       if (e.target.closest('[data-comm-upgrade]')) {
         window.ExamLog.App.openPricingModal();
         return;

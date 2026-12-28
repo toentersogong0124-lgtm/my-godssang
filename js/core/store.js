@@ -773,16 +773,21 @@
       if (!Array.isArray(map[trackId])) map[trackId] = [];
       return map[trackId];
     },
-    addPost(trackId, { category, content, studyBadge }) {
+    addPost(trackId, { category, content, studyBadge, imageUrl, imageVerifiedLabel }) {
       const posts = this.getPosts(trackId);
       const post = {
         id: window.ExamLog.DateUtils.uid('post'),
         author: state.profile.nickname || '수험생',
         authorPhoto: state.profile.avatarUrl || '',
+        authorUid: (state.auth && state.auth.uid) || '',
+        authorEmail: (state.auth && state.auth.email) || '',
         authorTier: getTier(),
+        isAdminAuthor: isAdmin(),
         category: category || 'free',
         content: content.trim(),
         studyBadge: studyBadge || '',
+        imageUrl: imageUrl || '',
+        imageVerifiedLabel: imageVerifiedLabel || '',
         likes: 0,
         likedByMe: false,
         isMine: true,
@@ -814,7 +819,10 @@
         id: window.ExamLog.DateUtils.uid('cmt'),
         author: state.profile.nickname || '수험생',
         authorPhoto: state.profile.avatarUrl || '',
+        authorUid: (state.auth && state.auth.uid) || '',
+        authorEmail: (state.auth && state.auth.email) || '',
         authorTier: getTier(),
+        isAdminAuthor: isAdmin(),
         text: text.trim(),
         isMine: true,
         createdAt: Date.now()

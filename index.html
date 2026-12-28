@@ -13,9 +13,9 @@
   <title>나의 GOD生 — 전문직·편입·대학생 공부시간 타이머 &amp; 플래너</title>
   <link rel="preconnect" href="https://cdn.jsdelivr.net" />
   <link href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard/dist/web/static/pretendard.css" rel="stylesheet" />
-  <link rel="stylesheet" href="css/tokens.css?v=20261228c" />
-  <link rel="stylesheet" href="css/layout.css?v=20261228c" />
-  <link rel="stylesheet" href="css/views.css?v=20261228c" />
+  <link rel="stylesheet" href="css/tokens.css?v=20261228d" />
+  <link rel="stylesheet" href="css/layout.css?v=20261228d" />
+  <link rel="stylesheet" href="css/views.css?v=20261228d" />
 </head>
 <body>
   <div class="app-shell">
@@ -141,27 +141,16 @@
     </div>
   </div>
 
-  <!-- ALLOWED STUDY APPS MODAL -->
-  <div class="modal-backdrop" id="allowedAppsModal" role="dialog" aria-modal="true" aria-labelledby="allowedAppsModalTitle">
-    <div class="modal-card modal-lg">
-      <div class="modal-header">
-        <h2 class="modal-title" id="allowedAppsModalTitle">집중 잠금 &amp; 공부 허용 앱 관리</h2>
-        <button class="icon-btn" data-close-modal="allowedAppsModal" type="button" aria-label="닫기">×</button>
+  <!-- STUDY PHOTO LIGHTBOX MODAL -->
+  <div class="modal-backdrop" id="photoLightboxModal" role="dialog" aria-modal="true" aria-label="공부 인증 사진 크게 보기">
+    <div class="modal-card modal-lg" style="background:#0f172a; border-color:#1e293b;">
+      <div class="modal-header" style="border-bottom-color:#1e293b;">
+        <h2 class="modal-title" id="photoLightboxTitle" style="color:#f8fafc;">AI 공부 인증 사진</h2>
+        <button class="icon-btn" data-close-modal="photoLightboxModal" type="button" aria-label="닫기" style="background:#1e293b; border-color:#334155; color:#f8fafc;">×</button>
       </div>
-      <div class="modal-body" id="allowedAppsModalBody"></div>
-      <div class="modal-footer">
-        <button class="btn btn-primary" data-close-modal="allowedAppsModal" type="button">완료</button>
+      <div class="modal-body" style="padding:14px; align-items:center; justify-content:center;">
+        <img id="photoLightboxImg" src="" alt="공부 인증 사진" style="max-width:100%; max-height:74vh; border-radius:10px; object-fit:contain;" />
       </div>
-    </div>
-  </div>
-
-  <!-- UNAPPROVED AWAY GUARD MODAL -->
-  <div class="modal-backdrop" id="awayGuardModal" role="dialog" aria-modal="true" aria-labelledby="awayGuardTitle">
-    <div class="modal-card">
-      <div class="modal-header">
-        <h2 class="modal-title" id="awayGuardTitle">허용되지 않은 화면 이탈 감지</h2>
-      </div>
-      <div class="modal-body" id="awayGuardBody"></div>
     </div>
   </div>
 
@@ -323,20 +312,20 @@
   <script defer src="https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore-compat.js"></script>
 
   <!-- SCRIPTS (defer order guarantees file:// compatibility without CORS issues) -->
-  <script defer src="js/data/tracks.js?v=20261228c"></script>
-  <script defer src="js/data/mockRankings.js?v=20261228c"></script>
-  <script defer src="js/data/mockCommunity.js?v=20261228c"></script>
-  <script defer src="js/core/dateUtils.js?v=20261228c"></script>
-  <script defer src="js/core/firebase.js?v=20261228c"></script>
-  <script defer src="js/core/store.js?v=20261228c"></script>
-  <script defer src="js/core/auth.js?v=20261228c"></script>
-  <script defer src="js/core/timerEngine.js?v=20261228c"></script>
-  <script defer src="js/views/landingView.js?v=20261228c"></script>
-  <script defer src="js/views/onboardingView.js?v=20261228c"></script>
-  <script defer src="js/views/timerView.js?v=20261228c"></script>
-  <script defer src="js/views/plannerView.js?v=20261228c"></script>
-  <script defer src="js/views/rankingView.js?v=20261228c"></script>
-  <script defer src="js/views/communityView.js?v=20261228c"></script>
-  <script defer src="js/app.js?v=20261228c"></script>
+  <script defer src="js/data/tracks.js?v=20261228d"></script>
+  <script defer src="js/data/mockRankings.js?v=20261228d"></script>
+  <script defer src="js/data/mockCommunity.js?v=20261228d"></script>
+  <script defer src="js/core/dateUtils.js?v=20261228d"></script>
+  <script defer src="js/core/firebase.js?v=20261228d"></script>
+  <script defer src="js/core/store.js?v=20261228d"></script>
+  <script defer src="js/core/auth.js?v=20261228d"></script>
+  <script defer src="js/core/timerEngine.js?v=20261228d"></script>
+  <script defer src="js/views/landingView.js?v=20261228d"></script>
+  <script defer src="js/views/onboardingView.js?v=20261228d"></script>
+  <script defer src="js/views/timerView.js?v=20261228d"></script>
+  <script defer src="js/views/plannerView.js?v=20261228d"></script>
+  <script defer src="js/views/rankingView.js?v=20261228d"></script>
+  <script defer src="js/views/communityView.js?v=20261228d"></script>
+  <script defer src="js/app.js?v=20261228d"></script>
 </body>
 </html>

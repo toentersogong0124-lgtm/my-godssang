@@ -238,6 +238,8 @@
               category: data.category || 'free',
               content: data.content || '',
               studyBadge: data.studyBadge || '',
+              imageUrl: data.imageUrl || '',
+              imageVerifiedLabel: data.imageVerifiedLabel || '',
               likes: likedBy.length,
               likedBy,
               likedByMe: Boolean(uid && likedBy.includes(uid)),
@@ -255,7 +257,7 @@
       );
   }
 
-  async function addCommunityPost(trackId, { author, authorPhoto, authorTier, category, content, studyBadge }) {
+  async function addCommunityPost(trackId, { author, authorPhoto, authorTier, category, content, studyBadge, imageUrl, imageVerifiedLabel }) {
     const firestore = getDb();
     const me = getCurrentUser();
     if (!firestore || !me) throw new Error('로그인이 필요합니다.');
@@ -271,6 +273,8 @@
       category: category || 'free',
       content: content.trim(),
       studyBadge: studyBadge || '',
+      imageUrl: imageUrl || '',
+      imageVerifiedLabel: imageVerifiedLabel || '',
       likedBy: [],
       comments: [],
       createdAt: Date.now()
