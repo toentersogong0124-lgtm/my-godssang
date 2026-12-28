@@ -220,7 +220,7 @@
             </tr>
             <tr>
               <td>커뮤니티</td>
-              <td><strong>열람(읽기) 가능</strong></td>
+              <td><strong>열람(읽기) 가능</strong><br /><span style="font-size:11px; color:var(--accent);">🎉 오픈 3개월(~2027.03.28) 글·댓글 무료 개방 중</span></td>
               <td><strong>글쓰기(질문·인증·후기) 권한 개방</strong></td>
               <td><strong>글쓰기 + 평생 회원 전용 배지 등</strong></td>
             </tr>

@@ -76,6 +76,8 @@
     const isAdmin = Store.isAdmin();
     const isPro = Store.isPro();
     const isLifetime = Store.isLifetime();
+    const isPromoFree = Store.isCommunityFreePromoActive();
+    const canWrite = Store.canWriteCommunity();
     if (!viewingTrackId || lastProfileTrackId !== state.profile.trackId) {
       viewingTrackId = state.profile.trackId;
       lastProfileTrackId = state.profile.trackId;
@@ -125,14 +127,24 @@
           `).join('')}
         </div>
 
-        <!-- POST COMPOSER (PRO ONLY; FREE = READ ONLY) -->
-        ${isPro ? `
+        <!-- POST COMPOSER (ADMIN / PRO / 3-MONTH LAUNCH FREE PROMO) -->
+        ${canWrite ? `
+          ${!isPro && !isAdmin && isPromoFree ? `
+            <div class="guard-notice-box" style="display:flex; align-items:center; justify-content:space-between; gap:10px; flex-wrap:wrap;">
+              <span>🎉 <strong>오픈 기념 3개월 무료 개방 (~${Store.COMMUNITY_FREE_PROMO_END.replace(/-/g, '.')})</strong> · 모든 회원이 자유롭게 글쓰기와 댓글을 남길 수 있습니다!</span>
+              <span class="badge badge-indigo">무료 이벤트 중</span>
+            </div>
+          ` : ''}
           <form class="card community-composer" id="communityPostForm">
             <div class="composer-top">
               <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
                 <span class="post-avatar">${state.profile.avatarUrl ? `<img src="${escapeHtml(state.profile.avatarUrl)}" alt="내 프로필" />` : escapeHtml((state.profile.nickname || '나').slice(0, 1))}</span>
                 <strong style="font-size:13.5px;">${escapeHtml(state.profile.nickname || '열공수험생')}</strong>
-                ${isAdmin ? '<span class="badge badge-indigo">🛡️ 관리자</span>' : (isLifetime ? '<span class="badge badge-gold">👑 평생 회원</span>' : '<span class="badge badge-indigo">연간 패스</span>')}
+                ${isAdmin
+                  ? '<span class="badge badge-indigo">🛡️ 관리자</span>'
+                  : (isLifetime
+                      ? '<span class="badge badge-gold">👑 평생 회원</span>'
+                      : (isPro ? '<span class="badge badge-indigo">연간 패스</span>' : '<span class="badge badge-slate">오픈 무료 참여</span>'))}
                 <span style="font-size:12px; color:var(--text-muted);">· ${escapeHtml(track.name)} 라운지</span>
               </div>
 
@@ -243,7 +255,7 @@
                       </div>
                     `).join('')}
 
-                    ${isPro ? `
+                    ${canWrite ? `
                       <form class="comment-form" data-comment-form="${post.id}" data-is-seed="${isSeedPost ? '1' : '0'}">
                         <input type="text" class="input" placeholder="댓글을 입력하고 Enter..." maxlength="200" required style="padding:7px 10px; font-size:13px;" />
                         <button type="submit" class="btn btn-secondary btn-sm">등록</button>

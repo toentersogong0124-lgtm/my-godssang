@@ -427,12 +427,28 @@
     rec.subjectStudiedSec[subjectId] = (rec.subjectStudiedSec[subjectId] || 0) + secs;
   }
 
+  // Launch promo: Free community posting & commenting for 3 months after launch (2026-12-28 ~ 2027-03-28)
+  const COMMUNITY_FREE_PROMO_END = '2027-03-28';
+
   function isAdmin() {
-    const email = (state.auth && state.auth.email) || '';
+    const stateEmail = (state.auth && state.auth.email) || '';
+    const fbUser = window.ExamLog.Firebase && typeof window.ExamLog.Firebase.getCurrentUser === 'function'
+      ? window.ExamLog.Firebase.getCurrentUser()
+      : null;
+    const email = stateEmail || (fbUser && fbUser.email) || '';
     if (window.ExamLog.Firebase && typeof window.ExamLog.Firebase.isAdminEmail === 'function') {
       return window.ExamLog.Firebase.isAdminEmail(email);
     }
     return String(email).trim().toLowerCase() === 'toentersogong0124@gmail.com';
+  }
+
+  function isCommunityFreePromoActive() {
+    const today = window.ExamLog.DateUtils.todayKey();
+    return today <= COMMUNITY_FREE_PROMO_END;
+  }
+
+  function canWriteCommunity() {
+    return isAdmin() || isPro() || isCommunityFreePromoActive();
   }
 
   function getTier() {
@@ -705,6 +721,9 @@
     setAuthUser,
     clearAuthUser,
     isAdmin,
+    isCommunityFreePromoActive,
+    canWriteCommunity,
+    COMMUNITY_FREE_PROMO_END,
     getTier,
     isPro,
     isLifetime,
