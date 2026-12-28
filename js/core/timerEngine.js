@@ -213,8 +213,9 @@
       const Store = window.ExamLog.Store;
       const state = Store.getState();
 
+      // Always enforced on web: cannot be disabled by users
       if (document.hidden) {
-        if (state.activeTimer && state.focusGuard && state.focusGuard.enabled) {
+        if (state.activeTimer) {
           hiddenAtMs = Date.now();
         }
         return;
@@ -226,7 +227,7 @@
         try { fn(); } catch {}
       });
 
-      if (hiddenAtMs && state.activeTimer && state.focusGuard && state.focusGuard.enabled) {
+      if (hiddenAtMs && state.activeTimer) {
         const awaySec = Math.floor((Date.now() - hiddenAtMs) / 1000);
         hiddenAtMs = null;
 

@@ -138,19 +138,17 @@
         </div>
       </div>
 
-      <!-- WEB TAB AWAY TIME-BLOCK BAR -->
-      <div class="focus-guard-bar ${guard.enabled ? 'is-enforced' : ''}" id="focusGuardBar">
+      <!-- ALWAYS-ON WEB AWAY TIME BLOCK + OLED SCREEN-OFF FOCUS MODE -->
+      <div class="focus-guard-bar is-enforced" id="focusGuardBar">
         <div class="focus-guard-top">
           <div class="focus-guard-status">
-            <span class="badge ${guard.enabled ? 'badge-indigo' : 'badge-slate'}">${guard.enabled ? '● 화면 이탈 시 시간 차단 ON' : '○ 화면 이탈 시 시간 차단 OFF'}</span>
+            <span class="badge badge-indigo">🔒 화면 이탈 시 시간 차단 (항상 ON)</span>
             <span style="font-size:12.5px; color:var(--text-secondary); font-weight:500;">
-              ${guard.enabled
-                ? '다른 웹 탭이나 화면으로 이동하면 해당 시간은 공부시간에서 자동으로 제외됩니다.'
-                : '다른 화면으로 이동해도 공부시간이 그대로 계속 누적됩니다.'}
+              다른 웹 탭이나 앱으로 이동하면 이탈 시간은 자동 제외됩니다. 폰 화면을 끄고 공부하려면 오른쪽 <strong>화면 끄기(절전)</strong>를 눌러주세요.
             </span>
           </div>
-          <button type="button" class="btn ${guard.enabled ? 'btn-secondary' : 'btn-primary'} btn-sm" id="toggleWebFocusGuardBtn">
-            ${guard.enabled ? '차단 끄기' : '차단 켜기'}
+          <button type="button" class="btn btn-primary btn-sm" id="openBlackoutFocusBtn">
+            🌙 화면 끄기 (절전 집중)
           </button>
         </div>
       </div>
@@ -317,16 +315,10 @@
       });
     }
 
-    const toggleGuardBtn = container.querySelector('#toggleWebFocusGuardBtn');
-    if (toggleGuardBtn) {
-      toggleGuardBtn.addEventListener('click', () => {
-        const next = !guard.enabled;
-        Store.setFocusGuardEnabled(next);
-        window.ExamLog.App.showToast(
-          next
-            ? '다른 화면으로 이동 시 공부시간 자동 차단을 켰습니다.'
-            : '화면 이탈 시 공부시간 자동 차단을 껐습니다.'
-        );
+    const blackoutBtn = container.querySelector('#openBlackoutFocusBtn');
+    if (blackoutBtn) {
+      blackoutBtn.addEventListener('click', () => {
+        window.ExamLog.App.openBlackoutMode();
       });
     }
 

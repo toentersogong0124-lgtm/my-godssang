@@ -6,6 +6,8 @@
   let activeTab = 'timer'; // 'timer' | 'ranking' | 'planner' | 'community'
   let planEditTargetDate = null;
   let toastTimeout = null;
+  let wakeLockSentinel = null;
+  let lastBlackoutTapAt = 0;
 
   function showToast(msg) {
     const el = document.getElementById('toast');
@@ -33,6 +35,65 @@
   function openSettingsModal() {
     window.ExamLog.OnboardingView.renderSettingsModal();
     openModal('settingsModal');
+  }
+
+  function updateBlackoutDigits() {
+    const overlay = document.getElementById('blackoutFocusOverlay');
+    if (!overlay || !overlay.classList.contains('open')) return;
+    const Store = window.ExamLog.Store;
+    const DateUtils = window.ExamLog.DateUtils;
+    const TimerEngine = window.ExamLog.TimerEngine;
+    const state = Store.getState();
+    const active = state.activeTimer;
+    const subEl = document.getElementById('blackoutSubjectLabel');
+    const clkEl = document.getElementById('blackoutClockLabel');
+    if (!active) {
+      if (subEl) subEl.textContent = '실행 중인 과목 없음';
+      if (clkEl) clkEl.textContent = '00:00:00';
+      return;
+    }
+    const sub = Store.findSubjectById(active.subjectId);
+    if (subEl) subEl.textContent = sub ? `${sub.name} 집중 중` : '집중 공부 중';
+    if (clkEl) clkEl.textContent = DateUtils.formatHMS(TimerEngine.getSubjectSecondsOnDate(DateUtils.todayKey(), active.subjectId));
+  }
+
+  async function requestScreenWakeLock() {
+    if (!('wakeLock' in navigator) || !navigator.wakeLock) return;
+    try {
+      wakeLockSentinel = await navigator.wakeLock.request('screen');
+      wakeLockSentinel.addEventListener('release', () => {
+        wakeLockSentinel = null;
+      });
+    } catch {
+      // Browser declined wake lock; blackout overlay still functions cleanly
+    }
+  }
+
+  function releaseScreenWakeLock() {
+    if (wakeLockSentinel) {
+      wakeLockSentinel.release().catch(() => {});
+      wakeLockSentinel = null;
+    }
+  }
+
+  async function openBlackoutMode() {
+    const state = window.ExamLog.Store.getState();
+    if (!state.activeTimer) {
+      showToast('먼저 공부할 과목 타이머를 켜고 화면 끄기를 눌러주세요.');
+      return;
+    }
+    const overlay = document.getElementById('blackoutFocusOverlay');
+    if (!overlay) return;
+    overlay.classList.add('open');
+    updateBlackoutDigits();
+    await requestScreenWakeLock();
+    showToast('절전 집중 모드 ON — 전원 버튼 대신 이 상태로 두면 시간이 계속 기록됩니다.');
+  }
+
+  function closeBlackoutMode() {
+    const overlay = document.getElementById('blackoutFocusOverlay');
+    if (overlay) overlay.classList.remove('open');
+    releaseScreenWakeLock();
   }
 
   function openPhotoLightbox(src, title) {
@@ -548,6 +609,28 @@
     const footerPrivacyBtn = document.getElementById('footerPrivacyBtn');
     if (footerPrivacyBtn) footerPrivacyBtn.addEventListener('click', () => openLegalModal('privacy'));
 
+    const blackoutOverlay = document.getElementById('blackoutFocusOverlay');
+    if (blackoutOverlay) {
+      blackoutOverlay.addEventListener('click', (e) => {
+        if (e.target.closest('#closeBlackoutBtn')) {
+          closeBlackoutMode();
+          return;
+        }
+        const now = Date.now();
+        if (now - lastBlackoutTapAt < 400) {
+          closeBlackoutMode();
+        }
+        lastBlackoutTapAt = now;
+      });
+    }
+
+    document.addEventListener('visibilitychange', () => {
+      const overlay = document.getElementById('blackoutFocusOverlay');
+      if (!document.hidden && overlay && overlay.classList.contains('open')) {
+        requestScreenWakeLock();
+      }
+    });
+
     // Custom curriculum creator / editor form
     document.getElementById('customTrackForm').addEventListener('submit', (e) => {
       e.preventDefault();
@@ -781,6 +864,7 @@
       showToast,
       switchTab,
       openSettingsModal,
+      openBlackoutMode,
       openPhotoLightbox,
       openLegalModal,
       openPricingModal,
@@ -797,7 +881,7 @@
         swRefreshing = true;
         window.location.reload();
       });
-      navigator.serviceWorker.register('./sw.js?v=20261228f').then((reg) => {
+      navigator.serviceWorker.register('./sw.js?v=20261228g').then((reg) => {
         reg.update().catch(() => {});
       }).catch(() => {});
     }
@@ -822,8 +906,9 @@
       renderMain();
     });
 
-    // Lightweight 1-sec live clock update on Timer view
+    // Lightweight 1-sec live clock update on Timer view & Blackout screen
     window.ExamLog.TimerEngine.onTick(() => {
+      updateBlackoutDigits();
       if (activeTab === 'timer') {
         const mainEl = document.getElementById('mainView');
         if (mainEl) window.ExamLog.TimerView.updateLiveDigits(mainEl);
