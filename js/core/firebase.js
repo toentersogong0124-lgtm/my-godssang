@@ -50,6 +50,9 @@
         ? window.firebase.app()
         : window.firebase.initializeApp(FIREBASE_CONFIG);
       auth = window.firebase.auth();
+      if (window.firebase.auth && window.firebase.auth.Auth && window.firebase.auth.Auth.Persistence) {
+        auth.setPersistence(window.firebase.auth.Auth.Persistence.LOCAL).catch(() => {});
+      }
       db = window.firebase.firestore();
       initialized = true;
       return true;
@@ -99,13 +102,31 @@
     return `${label} 로그인 오류: ${(err && err.message) || '다시 시도해 주세요.'}`;
   }
 
-  async function signInWithGooglePopup() {
+  async function signInWithGooglePopup(options) {
+    const opts = options || {};
     const a = getAuth();
     if (!a) {
       return { ok: false, error: 'Firebase SDK를 불러오지 못했습니다. 인터넷 연결을 확인해 주세요.' };
     }
+    try {
+      if (window.firebase.auth && window.firebase.auth.Auth && window.firebase.auth.Auth.Persistence) {
+        await a.setPersistence(window.firebase.auth.Auth.Persistence.LOCAL);
+      }
+    } catch {
+      // ignore persistence fallback
+    }
     const provider = new window.firebase.auth.GoogleAuthProvider();
-    provider.setCustomParameters({ prompt: 'select_account' });
+    const customParams = {};
+    if (opts.forceSelectAccount) {
+      customParams.prompt = 'select_account';
+    } else if (opts.loginHint) {
+      customParams.login_hint = opts.loginHint;
+    } else if (!opts.quickLogin) {
+      customParams.prompt = 'select_account';
+    }
+    if (Object.keys(customParams).length > 0) {
+      provider.setCustomParameters(customParams);
+    }
     try {
       const result = await a.signInWithPopup(provider);
       const user = result.user;
@@ -138,6 +159,13 @@
     const a = getAuth();
     if (!a) {
       return { ok: false, error: 'Firebase SDK를 불러오지 못했습니다. 인터넷 연결을 확인해 주세요.' };
+    }
+    try {
+      if (window.firebase.auth && window.firebase.auth.Auth && window.firebase.auth.Auth.Persistence) {
+        await a.setPersistence(window.firebase.auth.Auth.Persistence.LOCAL);
+      }
+    } catch {
+      // ignore persistence fallback
     }
     const provider = new window.firebase.auth.OAuthProvider('apple.com');
     provider.addScope('email');

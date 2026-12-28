@@ -3,9 +3,40 @@
 
   window.ExamLog = window.ExamLog || {};
 
+  const KNOWN_MEMBER_KEY = 'my_godsaeng_known_member_v1';
+
   let currentBanInfo = null;
   let unsubscribeMembership = null;
   let membershipSubscribedUid = null;
+  let authResolved = false;
+
+  function saveKnownMember(user) {
+    if (!user || !user.email) return;
+    try {
+      localStorage.setItem(KNOWN_MEMBER_KEY, JSON.stringify({
+        provider: user.provider || 'google',
+        email: user.email,
+        name: user.name || ''
+      }));
+    } catch {
+      // ignore storage errors
+    }
+  }
+
+  function getKnownMember() {
+    try {
+      const raw = localStorage.getItem(KNOWN_MEMBER_KEY);
+      if (!raw) return null;
+      const parsed = JSON.parse(raw);
+      return parsed && parsed.email ? parsed : null;
+    } catch {
+      return null;
+    }
+  }
+
+  function isAuthChecking() {
+    return !authResolved;
+  }
 
   function stopMembershipListener() {
     if (unsubscribeMembership) {
@@ -62,7 +93,18 @@
   function initAuthListener() {
     const Firebase = window.ExamLog.Firebase;
     const Store = window.ExamLog.Store;
-    if (!Firebase || !Firebase.isReady()) return;
+    if (!Firebase || !Firebase.isReady()) {
+      authResolved = true;
+      return;
+    }
+
+    // Safety fallback so initial auth check never hangs if network/SDK stalls
+    const authCheckFallback = setTimeout(() => {
+      if (!authResolved) {
+        authResolved = true;
+        if (window.ExamLog.LandingView) window.ExamLog.LandingView.render();
+      }
+    }, 2500);
 
     Firebase.resolveRedirectResult().then((res) => {
       if (res && !res.ok && res.error && window.ExamLog.App) {
@@ -77,8 +119,13 @@
     });
 
     Firebase.onAuthStateChanged(async (user) => {
+      const wasChecking = !authResolved;
+      authResolved = true;
+      clearTimeout(authCheckFallback);
+
       const state = Store.getState();
       if (user) {
+        saveKnownMember(user);
         const ban = await Firebase.checkUserBanStatus(user.uid, user.email);
         if (ban) {
           currentBanInfo = ban;
@@ -104,23 +151,27 @@
         if (window.ExamLog.App && typeof window.ExamLog.App.checkPaymentReturn === 'function') {
           window.ExamLog.App.checkPaymentReturn();
         }
-      } else if (state.auth && state.auth.signedIn && state.auth.uid) {
-        stopMembershipListener();
-        currentBanInfo = null;
-        renderBannedScreen(null);
-        Store.setMembershipTier('free');
-        Store.clearAuthUser();
+      } else {
+        if (state.auth && state.auth.signedIn && state.auth.uid) {
+          stopMembershipListener();
+          currentBanInfo = null;
+          renderBannedScreen(null);
+          Store.setMembershipTier('free');
+          Store.clearAuthUser();
+        } else if (wasChecking && window.ExamLog.LandingView) {
+          window.ExamLog.LandingView.render();
+        }
       }
     });
   }
 
-  async function signInWithGoogle() {
+  async function signInWithGoogle(options) {
     const Firebase = window.ExamLog.Firebase;
     if (!Firebase || !Firebase.isReady()) {
       return { ok: false, error: 'Firebase 연결을 초기화하지 못했습니다. 페이지를 새로고침해 주세요.' };
     }
 
-    const res = await Firebase.signInWithGooglePopup();
+    const res = await Firebase.signInWithGooglePopup(options);
     if (!res.ok) return res;
 
     const ban = await Firebase.checkUserBanStatus(res.user.uid, res.user.email);
@@ -130,6 +181,7 @@
       return { ok: false, error: `회원 자격이 박탈된 계정입니다. (${ban.reason || '운영 정책 위반'})` };
     }
 
+    saveKnownMember(res.user);
     window.ExamLog.Store.setAuthUser({
       provider: 'google',
       uid: res.user.uid,
@@ -156,6 +208,7 @@
       return { ok: false, error: `회원 자격이 박탈된 계정입니다. (${ban.reason || '운영 정책 위반'})` };
     }
 
+    saveKnownMember(res.user);
     window.ExamLog.Store.setAuthUser({
       provider: 'apple',
       uid: res.user.uid,
@@ -180,6 +233,8 @@
 
   window.ExamLog.Auth = {
     initAuthListener,
+    isAuthChecking,
+    getKnownMember,
     signInWithGoogle,
     signInWithApple,
     signOut

@@ -23,6 +23,7 @@
 
   let splashPhase = 'pending'; // 'pending' | 'showing' | 'done'
   let splashTimerId = null;
+  let authMode = null; // 'login' | 'signup' (auto-detected on first signed-out render)
 
   function dismissSplash(overlay) {
     if (splashTimerId) {
@@ -36,9 +37,44 @@
     }, 320);
   }
 
+  function renderCheckingSplash(overlay) {
+    if (overlay.dataset.showingCheckSplash === '1') return;
+    overlay.dataset.showingCheckSplash = '1';
+    overlay.innerHTML = `
+      <div class="landing-hero">
+        <div class="landing-bg-img" aria-hidden="true"></div>
+        <div class="landing-vignette" aria-hidden="true"></div>
+
+        <div class="landing-center-wrap">
+          <div class="landing-title-frame">
+            <div class="landing-title-kicker">나의</div>
+            <h1 class="landing-title-main">GOD<span>生</span></h1>
+            <p class="landing-tagline">변화 속에서도 계속 걷는다. 함께</p>
+          </div>
+
+          <div class="landing-actions">
+            <div class="splash-enter-pill">
+              <span>로그인 상태 확인 중...</span>
+              <div class="splash-progress-track">
+                <div class="splash-progress-fill"></div>
+              </div>
+            </div>
+
+            <footer class="landing-footer-note">
+              <span>문의 시 <a href="mailto:toentersogong0124@gmail.com">toentersogong0124@gmail.com</a> 으로 메일 보내주세요.</span>
+            </footer>
+          </div>
+        </div>
+      </div>
+    `;
+    overlay.classList.remove('is-fading');
+    overlay.classList.add('open', 'is-splash-mode');
+  }
+
   function renderReentrySplash(overlay, state) {
     if (splashPhase === 'done' || splashPhase === 'showing') return;
     splashPhase = 'showing';
+    overlay.dataset.showingCheckSplash = '0';
 
     const { escapeHtml } = window.ExamLog.DateUtils;
     const nick = (state.profile && state.profile.nickname) || (state.auth && state.auth.name) || '';
@@ -85,7 +121,11 @@
     if (!overlay) return;
 
     const state = window.ExamLog.Store.getState();
+    const Auth = window.ExamLog.Auth;
+    const { escapeHtml } = window.ExamLog.DateUtils;
+
     if (state.auth && state.auth.signedIn) {
+      authMode = null;
       if (splashPhase === 'pending') {
         renderReentrySplash(overlay, state);
       } else if (splashPhase === 'done') {
@@ -94,7 +134,14 @@
       return;
     }
 
-    // Signed out -> show full landing login screen
+    // While Firebase is restoring IndexedDB login session on startup, show splash instead of flashing Sign-Up wall
+    if (Auth && typeof Auth.isAuthChecking === 'function' && Auth.isAuthChecking()) {
+      renderCheckingSplash(overlay);
+      return;
+    }
+
+    // Signed out -> show clean returning-login / signup landing screen
+    overlay.dataset.showingCheckSplash = '0';
     if (splashTimerId) {
       clearTimeout(splashTimerId);
       splashTimerId = null;
@@ -103,6 +150,11 @@
     overlay.classList.remove('is-fading', 'is-splash-mode');
 
     const prevAgreed = localStorage.getItem(CONSENT_STORAGE_KEY) === '1';
+    const knownMember = Auth && typeof Auth.getKnownMember === 'function' ? Auth.getKnownMember() : null;
+    if (!authMode) {
+      authMode = (knownMember || prevAgreed) ? 'login' : 'signup';
+    }
+    const isLoginMode = authMode === 'login';
 
     overlay.innerHTML = `
       <div class="landing-hero">
@@ -117,45 +169,83 @@
           </div>
 
           <div class="landing-actions">
-            <!-- REQUIRED TERMS & PRIVACY CONSENT BEFORE SIGN-UP -->
-            <div class="landing-consent-card" id="landingConsentCard">
-              <label class="consent-all-row">
-                <input type="checkbox" id="consentAllChk" ${prevAgreed ? 'checked' : ''} />
-                <span><strong>필수 약관 전체 동의</strong></span>
-              </label>
-
-              <div class="consent-divider"></div>
-
-              <div class="consent-item-row">
-                <label class="consent-item-label">
-                  <input type="checkbox" id="consentTermsChk" ${prevAgreed ? 'checked' : ''} />
-                  <span><strong style="color:var(--accent);">[필수]</strong> 서비스 이용약관 동의</span>
-                </label>
-                <button type="button" class="consent-view-btn" data-open-legal="terms">전문 보기</button>
-              </div>
-
-              <div class="consent-item-row">
-                <label class="consent-item-label">
-                  <input type="checkbox" id="consentPrivacyChk" ${prevAgreed ? 'checked' : ''} />
-                  <span><strong style="color:var(--accent);">[필수]</strong> 개인정보 처리방침 동의</span>
-                </label>
-                <button type="button" class="consent-view-btn" data-open-legal="privacy">전문 보기</button>
-              </div>
-
-              <div class="consent-promise">
-                🔒 로그인에 필요한 최소 정보만 사용하며, 운영자는 회원의 개인정보 및 개인 공부 기록을 함부로 열람하거나 제3자에게 제공하지 않습니다.
-              </div>
+            <!-- MODE SWITCH: EXISTING MEMBER QUICK LOGIN vs NEW SIGN-UP -->
+            <div class="landing-mode-tabs" id="landingModeTabs" role="tablist" aria-label="로그인 또는 회원가입 선택">
+              <button type="button" class="landing-mode-tab ${isLoginMode ? 'active' : ''}" data-auth-mode="login" role="tab" aria-selected="${isLoginMode}">
+                기존 회원 바로 로그인
+              </button>
+              <button type="button" class="landing-mode-tab ${!isLoginMode ? 'active' : ''}" data-auth-mode="signup" role="tab" aria-selected="${!isLoginMode}">
+                신규 회원가입
+              </button>
             </div>
 
-            <button type="button" class="google-signin-btn ${prevAgreed ? '' : 'is-pending-consent'}" id="googleSignInPopupBtn">
-              ${GOOGLE_G_SVG}
-              <span id="googleSignInBtnText">Google 아이디로 회원가입 · 시작하기</span>
-            </button>
+            ${isLoginMode ? `
+              ${knownMember ? `
+                <div class="landing-welcome-pill">
+                  <span>다시 오셨군요! <strong>${escapeHtml(knownMember.email)}</strong></span>
+                </div>
+              ` : ''}
 
-            <button type="button" class="apple-signin-btn ${prevAgreed ? '' : 'is-pending-consent'}" id="appleSignInPopupBtn">
-              ${APPLE_SVG}
-              <span id="appleSignInBtnText">Apple 아이디로 회원가입 · 시작하기</span>
-            </button>
+              <button type="button" class="google-signin-btn" id="googleSignInPopupBtn">
+                ${GOOGLE_G_SVG}
+                <span id="googleSignInBtnText">Google 아이디로 바로 로그인</span>
+              </button>
+
+              <button type="button" class="apple-signin-btn" id="appleSignInPopupBtn">
+                ${APPLE_SVG}
+                <span id="appleSignInBtnText">Apple 아이디로 바로 로그인</span>
+              </button>
+
+              ${knownMember ? `
+                <button type="button" class="landing-switch-account-btn" id="switchGoogleAccountBtn">
+                  다른 Google 계정으로 로그인
+                </button>
+              ` : ''}
+
+              <div class="landing-autologin-hint">
+                ✓ 한 번 로그인하면 로그아웃 전까지 다음 접속부터 자동 로그인됩니다.
+              </div>
+            ` : `
+              <!-- REQUIRED TERMS & PRIVACY CONSENT BEFORE SIGN-UP -->
+              <div class="landing-consent-card" id="landingConsentCard">
+                <label class="consent-all-row">
+                  <input type="checkbox" id="consentAllChk" ${prevAgreed ? 'checked' : ''} />
+                  <span><strong>필수 약관 전체 동의</strong></span>
+                </label>
+
+                <div class="consent-divider"></div>
+
+                <div class="consent-item-row">
+                  <label class="consent-item-label">
+                    <input type="checkbox" id="consentTermsChk" ${prevAgreed ? 'checked' : ''} />
+                    <span><strong style="color:var(--accent);">[필수]</strong> 서비스 이용약관 동의</span>
+                  </label>
+                  <button type="button" class="consent-view-btn" data-open-legal="terms">전문 보기</button>
+                </div>
+
+                <div class="consent-item-row">
+                  <label class="consent-item-label">
+                    <input type="checkbox" id="consentPrivacyChk" ${prevAgreed ? 'checked' : ''} />
+                    <span><strong style="color:var(--accent);">[필수]</strong> 개인정보 처리방침 동의</span>
+                  </label>
+                  <button type="button" class="consent-view-btn" data-open-legal="privacy">전문 보기</button>
+                </div>
+
+                <div class="consent-promise">
+                  🔒 로그인에 필요한 최소 정보만 사용하며, 운영자는 회원의 개인정보 및 개인 공부 기록을 함부로 열람하거나 제3자에게 제공하지 않습니다.
+                </div>
+              </div>
+
+              <button type="button" class="google-signin-btn ${prevAgreed ? '' : 'is-pending-consent'}" id="googleSignInPopupBtn">
+                ${GOOGLE_G_SVG}
+                <span id="googleSignInBtnText">Google 아이디로 회원가입 · 시작하기</span>
+              </button>
+
+              <button type="button" class="apple-signin-btn ${prevAgreed ? '' : 'is-pending-consent'}" id="appleSignInPopupBtn">
+                ${APPLE_SVG}
+                <span id="appleSignInBtnText">Apple 아이디로 회원가입 · 시작하기</span>
+              </button>
+            `}
 
             <div id="landingAuthError" style="display:none; max-width:380px; width:100%; padding:10px 14px; border-radius:10px; background:rgba(255,241,242,0.96); border:1px solid #fecdd3; color:#be123c; font-size:12.5px; font-weight:600; line-height:1.45;"></div>
 
@@ -173,77 +263,109 @@
 
     overlay.classList.add('open');
 
-    const consentCard = overlay.querySelector('#landingConsentCard');
-    const allChk = overlay.querySelector('#consentAllChk');
-    const termsChk = overlay.querySelector('#consentTermsChk');
-    const privacyChk = overlay.querySelector('#consentPrivacyChk');
+    const modeTabs = overlay.querySelector('#landingModeTabs');
+    if (modeTabs) {
+      modeTabs.addEventListener('click', (e) => {
+        const btn = e.target.closest('[data-auth-mode]');
+        if (!btn) return;
+        const nextMode = btn.dataset.authMode;
+        if (nextMode === authMode) return;
+        authMode = nextMode;
+        render();
+      });
+    }
+
     const googleBtn = overlay.querySelector('#googleSignInPopupBtn');
     const googleText = overlay.querySelector('#googleSignInBtnText');
     const appleBtn = overlay.querySelector('#appleSignInPopupBtn');
     const appleText = overlay.querySelector('#appleSignInBtnText');
     const errEl = overlay.querySelector('#landingAuthError');
 
-    function syncConsentUI() {
-      const both = termsChk.checked && privacyChk.checked;
-      allChk.checked = both;
-      googleBtn.classList.toggle('is-pending-consent', !both);
-      appleBtn.classList.toggle('is-pending-consent', !both);
-      if (both) {
-        consentCard.classList.remove('needs-consent');
-        localStorage.setItem(CONSENT_STORAGE_KEY, '1');
-      } else {
-        localStorage.removeItem(CONSENT_STORAGE_KEY);
-      }
+    const consentCard = overlay.querySelector('#landingConsentCard');
+    const allChk = overlay.querySelector('#consentAllChk');
+    const termsChk = overlay.querySelector('#consentTermsChk');
+    const privacyChk = overlay.querySelector('#consentPrivacyChk');
+
+    if (!isLoginMode && consentCard && allChk && termsChk && privacyChk) {
+      const syncConsentUI = () => {
+        const both = termsChk.checked && privacyChk.checked;
+        allChk.checked = both;
+        googleBtn.classList.toggle('is-pending-consent', !both);
+        appleBtn.classList.toggle('is-pending-consent', !both);
+        if (both) {
+          consentCard.classList.remove('needs-consent');
+          localStorage.setItem(CONSENT_STORAGE_KEY, '1');
+        } else {
+          localStorage.removeItem(CONSENT_STORAGE_KEY);
+        }
+      };
+
+      allChk.addEventListener('change', () => {
+        termsChk.checked = allChk.checked;
+        privacyChk.checked = allChk.checked;
+        syncConsentUI();
+        if (allChk.checked) errEl.style.display = 'none';
+      });
+
+      termsChk.addEventListener('change', () => {
+        syncConsentUI();
+        if (termsChk.checked && privacyChk.checked) errEl.style.display = 'none';
+      });
+
+      privacyChk.addEventListener('change', () => {
+        syncConsentUI();
+        if (termsChk.checked && privacyChk.checked) errEl.style.display = 'none';
+      });
+
+      overlay.querySelectorAll('[data-open-legal]').forEach((btn) => {
+        btn.addEventListener('click', (e) => {
+          e.preventDefault();
+          window.ExamLog.App.openLegalModal(btn.dataset.openLegal);
+        });
+      });
     }
 
-    allChk.addEventListener('change', () => {
-      termsChk.checked = allChk.checked;
-      privacyChk.checked = allChk.checked;
-      syncConsentUI();
-      if (allChk.checked) errEl.style.display = 'none';
-    });
-
-    termsChk.addEventListener('change', () => {
-      syncConsentUI();
-      if (termsChk.checked && privacyChk.checked) errEl.style.display = 'none';
-    });
-
-    privacyChk.addEventListener('change', () => {
-      syncConsentUI();
-      if (termsChk.checked && privacyChk.checked) errEl.style.display = 'none';
-    });
-
-    overlay.querySelectorAll('[data-open-legal]').forEach((btn) => {
-      btn.addEventListener('click', (e) => {
-        e.preventDefault();
-        window.ExamLog.App.openLegalModal(btn.dataset.openLegal);
-      });
-    });
-
-    async function handleSocialAuth(provider) {
-      if (!termsChk.checked || !privacyChk.checked) {
-        consentCard.classList.add('needs-consent');
+    async function handleSocialAuth(provider, extraOpts) {
+      if (!isLoginMode && (!termsChk || !privacyChk || !termsChk.checked || !privacyChk.checked)) {
+        if (consentCard) {
+          consentCard.classList.add('needs-consent');
+          consentCard.scrollIntoView({ behavior: 'smooth', block: 'center' });
+        }
         errEl.textContent = '회원가입 및 시작 전에 [필수] 서비스 이용약관과 개인정보 처리방침에 모두 동의해 주세요.';
         errEl.style.display = 'block';
-        consentCard.scrollIntoView({ behavior: 'smooth', block: 'center' });
         return;
+      }
+
+      if (isLoginMode) {
+        localStorage.setItem(CONSENT_STORAGE_KEY, '1');
       }
 
       errEl.style.display = 'none';
       googleBtn.disabled = true;
       appleBtn.disabled = true;
 
+      const defaultGoogleLabel = isLoginMode ? 'Google 아이디로 바로 로그인' : 'Google 아이디로 회원가입 · 시작하기';
+      const defaultAppleLabel = isLoginMode ? 'Apple 아이디로 바로 로그인' : 'Apple 아이디로 회원가입 · 시작하기';
+
       if (provider === 'google') googleText.textContent = 'Google 계정 연결 중...';
       else appleText.textContent = 'Apple 계정 연결 중...';
 
+      const googleOpts = {
+        quickLogin: isLoginMode,
+        loginHint: (isLoginMode && knownMember && knownMember.provider === 'google' && !(extraOpts && extraOpts.forceSelectAccount))
+          ? knownMember.email
+          : '',
+        forceSelectAccount: Boolean(extraOpts && extraOpts.forceSelectAccount)
+      };
+
       const res = provider === 'google'
-        ? await window.ExamLog.Auth.signInWithGoogle()
+        ? await window.ExamLog.Auth.signInWithGoogle(googleOpts)
         : await window.ExamLog.Auth.signInWithApple();
 
       googleBtn.disabled = false;
       appleBtn.disabled = false;
-      googleText.textContent = 'Google 아이디로 회원가입 · 시작하기';
-      appleText.textContent = 'Apple 아이디로 회원가입 · 시작하기';
+      googleText.textContent = defaultGoogleLabel;
+      appleText.textContent = defaultAppleLabel;
 
       if (!res.ok) {
         errEl.textContent = res.error;
@@ -258,6 +380,11 @@
 
     googleBtn.addEventListener('click', () => handleSocialAuth('google'));
     appleBtn.addEventListener('click', () => handleSocialAuth('apple'));
+
+    const switchAccBtn = overlay.querySelector('#switchGoogleAccountBtn');
+    if (switchAccBtn) {
+      switchAccBtn.addEventListener('click', () => handleSocialAuth('google', { forceSelectAccount: true }));
+    }
   }
 
   window.ExamLog.LandingView = {

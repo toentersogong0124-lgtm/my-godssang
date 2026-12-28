@@ -297,7 +297,7 @@
           </ul>
 
           <h3>제4조 (서비스 변경 및 면책)</h3>
-          <p>운영자는 더 나은 학습 경험을 위해 기능을 개선·변경할 수 있으며, 이용자의 기기 브라우저 캐시 삭제 등으로 발생한 로컬 데이터 손실에 대비해 설정의 JSON 백업 기능 사용을 권장합니다.</p>
+          <p>운영자는 더 나은 학습 경험을 위해 기능을 개선·변경할 수 있으며, 안정적인 학습 기록 보관과 서비스 운영을 위해 지속적으로 관리합니다.</p>
 
           <h3>제5조 (문의처)</h3>
           <p>서비스 이용 관련 문의·오류 제보·건의사항은 언제든 <strong>toentersogong0124@gmail.com</strong> 으로 메일 보내주세요.</p>
@@ -1057,44 +1057,6 @@
       showToast('시간표 블록을 삭제했습니다.');
     });
 
-    // Export / Import JSON backup
-    document.getElementById('exportDataBtn').addEventListener('click', () => {
-      const state = window.ExamLog.Store.getState();
-      const blob = new Blob([JSON.stringify(state, null, 2)], { type: 'application/json' });
-      const url = URL.createObjectURL(blob);
-      const a = document.createElement('a');
-      a.href = url;
-      a.download = `my-godsaeng-backup-${window.ExamLog.DateUtils.todayKey()}.json`;
-      a.click();
-      URL.revokeObjectURL(url);
-      showToast('백업 파일을 다운로드했습니다.');
-    });
-
-    document.getElementById('importDataBtn').addEventListener('click', () => {
-      document.getElementById('importFileInput').click();
-    });
-
-    document.getElementById('importFileInput').addEventListener('change', (e) => {
-      const file = e.target.files && e.target.files[0];
-      if (!file) return;
-      const reader = new FileReader();
-      reader.onload = () => {
-        try {
-          const parsed = JSON.parse(String(reader.result));
-          if (!parsed || typeof parsed !== 'object' || !parsed.profile) {
-            throw new Error('Invalid format');
-          }
-          window.ExamLog.Store.replaceState(parsed);
-          window.ExamLog.OnboardingView.renderSettingsModal();
-          showToast('백업 데이터를 복원했습니다.');
-        } catch {
-          showToast('올바른 나의 GOD生 백업 파일이 아닙니다.');
-        }
-      };
-      reader.readAsText(file);
-      e.target.value = '';
-    });
-
     // Modal closing
     document.querySelectorAll('[data-close-modal]').forEach((btn) => {
       btn.addEventListener('click', () => closeModal(btn.dataset.closeModal));
@@ -1134,7 +1096,7 @@
         swRefreshing = true;
         window.location.reload();
       });
-      navigator.serviceWorker.register('./sw.js?v=20261228o').then((reg) => {
+      navigator.serviceWorker.register('./sw.js?v=20261228p').then((reg) => {
         reg.update().catch(() => {});
       }).catch(() => {});
     }
