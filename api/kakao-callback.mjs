@@ -1,15 +1,15 @@
 import { metric } from '@vercel/functions';
 import { createFirebaseCustomToken, hasFirestoreAdminConfig } from './_firestoreAdmin.mjs';
 
-function getOrigin(request) {
+const CANONICAL_ORIGIN = 'https://mygodssang.cloud';
+
+function getCanonicalOrigin(request) {
   const url = new URL(request.url);
-  const forwardedProto = request.headers.get('x-forwarded-proto');
-  const forwardedHost = request.headers.get('x-forwarded-host') || request.headers.get('host');
-  if (forwardedHost) {
-    const proto = forwardedProto || (forwardedHost.startsWith('localhost') ? 'http' : 'https');
-    return `${proto}://${forwardedHost}`;
+  const host = (request.headers.get('x-forwarded-host') || request.headers.get('host') || url.host || '').toLowerCase();
+  if (host.startsWith('localhost') || host.startsWith('127.0.0.1')) {
+    return `http://${host}`;
   }
-  return url.origin;
+  return CANONICAL_ORIGIN;
 }
 
 function readCookie(cookieHeader, name) {
@@ -46,7 +46,7 @@ export async function GET(request) {
   const startedAt = performance.now();
   let outcome = 'error';
 
-  const origin = getOrigin(request);
+  const origin = getCanonicalOrigin(request);
   const isSecure = origin.startsWith('https://');
   const reqUrl = new URL(request.url);
 
@@ -127,7 +127,7 @@ export async function GET(request) {
     const customToken = createFirebaseCustomToken(uid, {
       provider: 'kakao',
       kakaoId,
-      ...(rawEmail ? { email: rawEmail } : {})
+      ...(rawEmail ? { kakaoEmail: rawEmail } : {})
     });
 
     const payload = {

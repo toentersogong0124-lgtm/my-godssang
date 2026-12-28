@@ -1,18 +1,18 @@
 import crypto from 'crypto';
 
-function getOrigin(request) {
+const CANONICAL_ORIGIN = 'https://mygodssang.cloud';
+
+function getCanonicalOrigin(request) {
   const url = new URL(request.url);
-  const forwardedProto = request.headers.get('x-forwarded-proto');
-  const forwardedHost = request.headers.get('x-forwarded-host') || request.headers.get('host');
-  if (forwardedHost) {
-    const proto = forwardedProto || (forwardedHost.startsWith('localhost') ? 'http' : 'https');
-    return `${proto}://${forwardedHost}`;
+  const host = (request.headers.get('x-forwarded-host') || request.headers.get('host') || url.host || '').toLowerCase();
+  if (host.startsWith('localhost') || host.startsWith('127.0.0.1')) {
+    return `http://${host}`;
   }
-  return url.origin;
+  return CANONICAL_ORIGIN;
 }
 
 export async function GET(request) {
-  const origin = getOrigin(request);
+  const origin = getCanonicalOrigin(request);
   const restApiKey = (process.env.KAKAO_REST_API_KEY || '').trim();
 
   if (!restApiKey) {
