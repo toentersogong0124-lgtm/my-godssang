@@ -19,6 +19,66 @@
   `;
 
   const CONSENT_STORAGE_KEY = 'my_godsaeng_terms_agreed_v1';
+  const REENTRY_SPLASH_MS = 1400; // 1.4s brief intro splash on every revisit (ready for future brand/fashion campaign slot)
+
+  let splashPhase = 'pending'; // 'pending' | 'showing' | 'done'
+  let splashTimerId = null;
+
+  function dismissSplash(overlay) {
+    if (splashTimerId) {
+      clearTimeout(splashTimerId);
+      splashTimerId = null;
+    }
+    splashPhase = 'done';
+    overlay.classList.add('is-fading');
+    setTimeout(() => {
+      overlay.classList.remove('open', 'is-fading', 'is-splash-mode');
+    }, 320);
+  }
+
+  function renderReentrySplash(overlay, state) {
+    if (splashPhase === 'done' || splashPhase === 'showing') return;
+    splashPhase = 'showing';
+
+    const { escapeHtml } = window.ExamLog.DateUtils;
+    const nick = (state.profile && state.profile.nickname) || (state.auth && state.auth.name) || '';
+
+    overlay.innerHTML = `
+      <div class="landing-hero" id="reentrySplashTap">
+        <div class="landing-bg-img" aria-hidden="true"></div>
+        <div class="landing-vignette" aria-hidden="true"></div>
+
+        <div class="landing-center-wrap">
+          <div class="landing-title-frame">
+            <div class="landing-title-kicker">나의</div>
+            <h1 class="landing-title-main">GOD<span>生</span></h1>
+            <p class="landing-tagline">변화 속에서도 계속 걷는다. 함께</p>
+          </div>
+
+          <div class="landing-actions">
+            <!-- Future campaign/fashion sponsor visual slot can be mounted cleanly here -->
+            <div class="splash-enter-pill">
+              <span>${nick ? `${escapeHtml(nick)}님, 오늘도 함께 걷습니다` : '나의 GOD生 입장 중'}</span>
+              <div class="splash-progress-track">
+                <div class="splash-progress-fill"></div>
+              </div>
+            </div>
+
+            <footer class="landing-footer-note">
+              <span>문의 시 <a href="mailto:toentersogong0124@gmail.com">toentersogong0124@gmail.com</a> 으로 메일 보내주세요.</span>
+            </footer>
+          </div>
+        </div>
+      </div>
+    `;
+
+    overlay.classList.remove('is-fading');
+    overlay.classList.add('open', 'is-splash-mode');
+
+    splashTimerId = setTimeout(() => {
+      dismissSplash(overlay);
+    }, REENTRY_SPLASH_MS);
+  }
 
   function render() {
     const overlay = document.getElementById('landingOverlay');
@@ -26,9 +86,21 @@
 
     const state = window.ExamLog.Store.getState();
     if (state.auth && state.auth.signedIn) {
-      overlay.classList.remove('open');
+      if (splashPhase === 'pending') {
+        renderReentrySplash(overlay, state);
+      } else if (splashPhase === 'done') {
+        overlay.classList.remove('open', 'is-fading', 'is-splash-mode');
+      }
       return;
     }
+
+    // Signed out -> show full landing login screen
+    if (splashTimerId) {
+      clearTimeout(splashTimerId);
+      splashTimerId = null;
+    }
+    splashPhase = 'done'; // After signing in fresh from landing, enter directly without repeating splash
+    overlay.classList.remove('is-fading', 'is-splash-mode');
 
     const prevAgreed = localStorage.getItem(CONSENT_STORAGE_KEY) === '1';
 
