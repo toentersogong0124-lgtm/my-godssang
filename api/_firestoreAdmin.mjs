@@ -69,6 +69,41 @@ export function hasFirestoreAdminConfig() {
   return Boolean(parseServiceAccount());
 }
 
+/**
+ * Mint a Firebase Auth Custom Token (RS256 JWT) using the existing Service Account.
+ * Lets Kakao-authenticated users sign in as real Firebase Auth users (zero external deps).
+ */
+export function createFirebaseCustomToken(uid, claims = {}) {
+  const cleanUid = String(uid || '').trim();
+  if (!cleanUid || cleanUid.length > 128) {
+    throw new Error('Invalid uid for Firebase custom token');
+  }
+  const sa = parseServiceAccount();
+  if (!sa || !sa.client_email || !sa.private_key) {
+    throw new Error('FIREBASE_SERVICE_ACCOUNT_JSON is not configured');
+  }
+
+  const now = Math.floor(Date.now() / 1000);
+  const header = base64UrlEncode(JSON.stringify({ alg: 'RS256', typ: 'JWT' }));
+  const payloadObj = {
+    iss: sa.client_email,
+    sub: sa.client_email,
+    aud: 'https://identitytoolkit.googleapis.com/google.identity.identitytoolkit.v1.IdentityToolkit',
+    iat: now,
+    exp: now + 3600,
+    uid: cleanUid
+  };
+  if (claims && typeof claims === 'object' && Object.keys(claims).length > 0) {
+    payloadObj.claims = claims;
+  }
+
+  const payload = base64UrlEncode(JSON.stringify(payloadObj));
+  const unsigned = `${header}.${payload}`;
+  const privateKey = String(sa.private_key).replace(/\\n/g, '\n');
+  const signature = crypto.createSign('RSA-SHA256').update(unsigned).sign(privateKey);
+  return `${unsigned}.${base64UrlEncode(signature)}`;
+}
+
 export async function writeUserMembership({
   uid,
   email = '',

@@ -117,9 +117,17 @@
       return '브라우저 팝업이 차단되었습니다. 팝업 허용 후 다시 시도해 주세요.';
     }
     if (code === 'auth/account-exists-with-different-credential') {
-      return '이미 다른 소셜 로그인(Google/Apple)으로 가입된 이메일입니다.';
+      return '이미 다른 소셜 로그인으로 가입된 이메일입니다.';
     }
     return `${label} 로그인 오류: ${(err && err.message) || '다시 시도해 주세요.'}`;
+  }
+
+  function detectProvider(user) {
+    if (!user) return 'google';
+    if (String(user.uid || '').startsWith('kakao_')) return 'kakao';
+    const pid = (user.providerData && user.providerData[0] && user.providerData[0].providerId) || '';
+    if (pid.includes('google')) return 'google';
+    return 'google';
   }
 
   async function signInWithGooglePopup(options) {
@@ -176,7 +184,7 @@
     }
   }
 
-  async function signInWithApplePopup() {
+  async function signInWithKakaoCustomToken({ token, name, email, photoURL }) {
     const a = getAuth();
     if (!a) {
       return { ok: false, error: 'Firebase SDK를 불러오지 못했습니다. 인터넷 연결을 확인해 주세요.' };
@@ -188,35 +196,39 @@
     } catch {
       // ignore persistence fallback
     }
-    const provider = new window.firebase.auth.OAuthProvider('apple.com');
-    provider.addScope('email');
-    provider.addScope('name');
-    provider.setCustomParameters({ locale: 'ko' });
     try {
-      const result = await a.signInWithPopup(provider);
+      const result = await a.signInWithCustomToken(token);
       const user = result.user;
+      const returning = isReturningFirebaseUser(user);
+      const cleanName = (name || '').trim();
+      const cleanPhoto = (photoURL || '').trim();
+
+      if (!returning && cleanName && !user.displayName) {
+        try {
+          await user.updateProfile({
+            displayName: cleanName,
+            ...(cleanPhoto ? { photoURL: cleanPhoto } : {})
+          });
+        } catch {
+          // ignore
+        }
+      }
+
+      const resolvedEmail = getUserEmail(user) || (email || '').trim() || '';
       return {
         ok: true,
         user: {
-          provider: 'apple',
+          provider: 'kakao',
           uid: user.uid,
-          email: user.email || 'Apple 비공개 이메일',
-          name: user.displayName || (user.email ? user.email.split('@')[0] : '갓생러'),
-          photoURL: user.photoURL || '',
-          isReturningUser: isReturningFirebaseUser(user)
+          email: resolvedEmail || `kakao_${user.uid.replace(/^kakao_/, '')}@kakao.local`,
+          displayEmail: resolvedEmail || '카카오 계정',
+          name: user.displayName || cleanName || '카카오회원',
+          photoURL: user.photoURL || cleanPhoto || '',
+          isReturningUser: returning
         }
       };
     } catch (err) {
-      const code = err && err.code ? err.code : '';
-      if (code === 'auth/popup-blocked' || code === 'auth/operation-not-supported-in-this-environment') {
-        try {
-          await a.signInWithRedirect(provider);
-          return { ok: false, redirecting: true, error: 'Apple 로그인 페이지로 이동 중입니다...' };
-        } catch (redirErr) {
-          return { ok: false, error: mapAuthError(redirErr, 'Apple'), code: redirErr && redirErr.code };
-        }
-      }
-      return { ok: false, error: mapAuthError(err, 'Apple'), code };
+      return { ok: false, error: mapAuthError(err, '카카오'), code: err && err.code };
     }
   }
 
@@ -230,7 +242,7 @@
       }
       return null;
     } catch (err) {
-      return { ok: false, error: mapAuthError(err, 'Google/Apple') };
+      return { ok: false, error: mapAuthError(err, 'Google') };
     }
   }
 
@@ -249,14 +261,16 @@
     if (!a) return () => {};
     return a.onAuthStateChanged((user) => {
       if (user) {
-        const pid = (user.providerData && user.providerData[0] && user.providerData[0].providerId) || '';
-        const provider = pid.includes('apple') ? 'apple' : 'google';
+        const provider = detectProvider(user);
         const resolvedEmail = getUserEmail(user);
+        const fallbackKakaoEmail = provider === 'kakao'
+          ? `kakao_${String(user.uid || '').replace(/^kakao_/, '')}@kakao.local`
+          : '';
         callback({
           provider,
           uid: user.uid,
-          email: resolvedEmail || (provider === 'apple' ? 'Apple 비공개 이메일' : ''),
-          name: user.displayName || (resolvedEmail ? resolvedEmail.split('@')[0] : '갓생러'),
+          email: resolvedEmail || fallbackKakaoEmail,
+          name: user.displayName || (resolvedEmail ? resolvedEmail.split('@')[0] : (provider === 'kakao' ? '카카오회원' : '갓생러')),
           photoURL: user.photoURL || '',
           isReturningUser: isReturningFirebaseUser(user)
         });
@@ -622,7 +636,7 @@
     isCurrentUserAdmin,
     getCurrentUser,
     signInWithGooglePopup,
-    signInWithApplePopup,
+    signInWithKakaoCustomToken,
     resolveRedirectResult,
     signOut,
     updateDisplayName,

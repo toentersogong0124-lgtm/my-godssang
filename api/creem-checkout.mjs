@@ -22,9 +22,9 @@ export async function POST(request) {
       outcome = 'bad_request';
       return Response.json({ ok: false, error: '올바른 요금제(annual / lifetime)를 선택해 주세요.' }, { status: 400 });
     }
-    if (!uid || !email) {
+    if (!uid) {
       outcome = 'unauthorized';
-      return Response.json({ ok: false, error: '결제를 진행하려면 먼저 Google 또는 Apple 계정으로 로그인해 주세요.' }, { status: 401 });
+      return Response.json({ ok: false, error: '결제를 진행하려면 먼저 Google 또는 카카오 계정으로 로그인해 주세요.' }, { status: 401 });
     }
 
     const apiKey = (process.env.CREEM_API_KEY || '').trim();
@@ -52,17 +52,17 @@ export async function POST(request) {
     const successUrl = `${origin}/?payment=success&tier=${encodeURIComponent(tier)}`;
     const baseUrl = getCreemBaseUrl(apiKey);
 
+    const hasRealEmail = Boolean(email && email.includes('@') && !email.endsWith('.local'));
     const creemPayload = {
       product_id: productId,
       units: 1,
       success_url: successUrl,
-      customer: {
-        email,
-        ...(name ? { name } : {})
-      },
+      ...(hasRealEmail
+        ? { customer: { email, ...(name ? { name } : {}) } }
+        : {}),
       metadata: {
         uid,
-        email,
+        ...(hasRealEmail ? { email } : {}),
         tier
       }
     };

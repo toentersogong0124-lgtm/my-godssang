@@ -12,9 +12,9 @@
     </svg>
   `;
 
-  const APPLE_SVG = `
+  const KAKAO_SVG = `
     <svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
-      <path d="M17.05 20.28c-.98.95-2.05.8-3.08.35-1.09-.46-2.09-.48-3.24 0-1.44.62-2.2.44-3.06-.35C2.79 15.25 3.51 7.59 9.05 7.31c1.35.07 2.29.74 3.08.8 1.18-.24 2.31-.93 3.57-.84 1.51.12 2.65.72 3.4 1.8-3.12 1.87-2.38 5.98.48 7.13-.57 1.5-1.31 2.99-2.54 4.09l.01-.01zM12.03 7.25c-.15-2.23 1.66-4.07 3.74-4.25.29 2.58-2.34 4.5-3.74 4.25z"/>
+      <path d="M12 3C6.48 3 2 6.58 2 11c0 2.83 1.85 5.32 4.64 6.74-.2.74-.74 2.68-.85 3.1-.13.52.19.51.4.37.17-.11 2.64-1.79 3.71-2.51.68.1 1.38.15 2.1.15 5.52 0 10-3.58 10-8s-4.48-8-10-8z"/>
     </svg>
   `;
 
@@ -199,7 +199,7 @@
                       <div class="landing-member-nick">
                         닉네임: <strong>${escapeHtml(knownNickname || '갓생러')}</strong>
                       </div>
-                      <div class="landing-member-email">${escapeHtml(knownMember.email)}</div>
+                      <div class="landing-member-email">${escapeHtml(knownMember.email && !knownMember.email.endsWith('.local') ? knownMember.email : '카카오 계정')}</div>
                     </div>
                     ${nickCooldown.canChange ? `
                       <button type="button" class="landing-nick-toggle-btn" id="toggleLoginNickBtn">
@@ -248,9 +248,9 @@
                 <span id="googleSignInBtnText">Google 아이디로 바로 로그인</span>
               </button>
 
-              <button type="button" class="apple-signin-btn" id="appleSignInPopupBtn">
-                ${APPLE_SVG}
-                <span id="appleSignInBtnText">Apple 아이디로 바로 로그인</span>
+              <button type="button" class="kakao-signin-btn" id="kakaoSignInBtn">
+                ${KAKAO_SVG}
+                <span id="kakaoSignInBtnText">카카오로 바로 로그인</span>
               </button>
 
               ${knownMember ? `
@@ -298,9 +298,9 @@
                 <span id="googleSignInBtnText">Google 아이디로 회원가입 · 시작하기</span>
               </button>
 
-              <button type="button" class="apple-signin-btn ${prevAgreed ? '' : 'is-pending-consent'}" id="appleSignInPopupBtn">
-                ${APPLE_SVG}
-                <span id="appleSignInBtnText">Apple 아이디로 회원가입 · 시작하기</span>
+              <button type="button" class="kakao-signin-btn ${prevAgreed ? '' : 'is-pending-consent'}" id="kakaoSignInBtn">
+                ${KAKAO_SVG}
+                <span id="kakaoSignInBtnText">카카오로 회원가입 · 시작하기</span>
               </button>
             `}
 
@@ -334,9 +334,17 @@
 
     const googleBtn = overlay.querySelector('#googleSignInPopupBtn');
     const googleText = overlay.querySelector('#googleSignInBtnText');
-    const appleBtn = overlay.querySelector('#appleSignInPopupBtn');
-    const appleText = overlay.querySelector('#appleSignInBtnText');
+    const kakaoBtn = overlay.querySelector('#kakaoSignInBtn');
+    const kakaoText = overlay.querySelector('#kakaoSignInBtnText');
     const errEl = overlay.querySelector('#landingAuthError');
+
+    if (Auth && typeof Auth.consumePendingKakaoError === 'function') {
+      const kErr = Auth.consumePendingKakaoError();
+      if (kErr && errEl) {
+        errEl.textContent = kErr;
+        errEl.style.display = 'block';
+      }
+    }
 
     const consentCard = overlay.querySelector('#landingConsentCard');
     const allChk = overlay.querySelector('#consentAllChk');
@@ -348,7 +356,7 @@
         const both = termsChk.checked && privacyChk.checked;
         allChk.checked = both;
         googleBtn.classList.toggle('is-pending-consent', !both);
-        appleBtn.classList.toggle('is-pending-consent', !both);
+        kakaoBtn.classList.toggle('is-pending-consent', !both);
         if (both) {
           consentCard.classList.remove('needs-consent');
           localStorage.setItem(CONSENT_STORAGE_KEY, '1');
@@ -399,13 +407,18 @@
 
       errEl.style.display = 'none';
       googleBtn.disabled = true;
-      appleBtn.disabled = true;
+      kakaoBtn.disabled = true;
 
       const defaultGoogleLabel = isLoginMode ? 'Google 아이디로 바로 로그인' : 'Google 아이디로 회원가입 · 시작하기';
-      const defaultAppleLabel = isLoginMode ? 'Apple 아이디로 바로 로그인' : 'Apple 아이디로 회원가입 · 시작하기';
+      const defaultKakaoLabel = isLoginMode ? '카카오로 바로 로그인' : '카카오로 회원가입 · 시작하기';
 
-      if (provider === 'google') googleText.textContent = 'Google 계정 연결 중...';
-      else appleText.textContent = 'Apple 계정 연결 중...';
+      if (provider === 'kakao') {
+        kakaoText.textContent = '카카오 로그인으로 이동 중...';
+        window.ExamLog.Auth.signInWithKakao({ forceLogin: Boolean(extraOpts && extraOpts.forceLogin) });
+        return;
+      }
+
+      googleText.textContent = 'Google 계정 연결 중...';
 
       const googleOpts = {
         quickLogin: isLoginMode,
@@ -415,14 +428,12 @@
         forceSelectAccount: Boolean(extraOpts && extraOpts.forceSelectAccount)
       };
 
-      const res = provider === 'google'
-        ? await window.ExamLog.Auth.signInWithGoogle(googleOpts)
-        : await window.ExamLog.Auth.signInWithApple();
+      const res = await window.ExamLog.Auth.signInWithGoogle(googleOpts);
 
       googleBtn.disabled = false;
-      appleBtn.disabled = false;
+      kakaoBtn.disabled = false;
       googleText.textContent = defaultGoogleLabel;
-      appleText.textContent = defaultAppleLabel;
+      kakaoText.textContent = defaultKakaoLabel;
 
       if (!res.ok) {
         errEl.textContent = res.error;
@@ -432,11 +443,11 @@
 
       overlay.classList.remove('open');
       window.ExamLog.OnboardingView.renderOnboarding();
-      window.ExamLog.App.showToast(`${res.user.name}님, ${provider === 'apple' ? 'Apple' : 'Google'} 계정으로 로그인되었습니다!`);
+      window.ExamLog.App.showToast(`${res.user.name}님, Google 계정으로 로그인되었습니다!`);
     }
 
     googleBtn.addEventListener('click', () => handleSocialAuth('google'));
-    appleBtn.addEventListener('click', () => handleSocialAuth('apple'));
+    kakaoBtn.addEventListener('click', () => handleSocialAuth('kakao'));
 
     const switchAccBtn = overlay.querySelector('#switchGoogleAccountBtn');
     if (switchAccBtn) {
@@ -487,6 +498,6 @@
   window.ExamLog.LandingView = {
     render,
     GOOGLE_G_SVG,
-    APPLE_SVG
+    KAKAO_SVG
   };
 })();

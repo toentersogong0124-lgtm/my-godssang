@@ -9,6 +9,7 @@
   let unsubscribeMembership = null;
   let membershipSubscribedUid = null;
   let authResolved = false;
+  let kakaoAuthInProgress = Boolean(typeof window !== 'undefined' && window.location && String(window.location.hash || '').startsWith('#kakao_auth='));
 
   function saveKnownMember(user) {
     if (!user || !user.email) return;
@@ -48,7 +49,7 @@
   }
 
   function isAuthChecking() {
-    return !authResolved;
+    return !authResolved || kakaoAuthInProgress;
   }
 
   function stopMembershipListener() {
@@ -103,6 +104,103 @@
     });
   }
 
+  let pendingKakaoError = '';
+
+  function getKakaoErrorMessage(code) {
+    if (code === 'not_configured') {
+      return '카카오 로그인 API 키(KAKAO_REST_API_KEY)가 아직 Vercel 환경변수에 설정되지 않았습니다.';
+    }
+    if (code === 'cancelled') {
+      return '카카오 로그인이 취소되었습니다. 다시 눌러 진행해 주세요.';
+    }
+    if (code === 'invalid_state') {
+      return '로그인 보안 검증이 만료되었습니다. 카카오 로그인을 다시 시도해 주세요.';
+    }
+    if (code === 'token_failed' || code === 'profile_failed') {
+      return '카카오 인증 정보를 불러오지 못했습니다. 카카오 개발자센터의 Redirect URI 설정을 확인해 주세요.';
+    }
+    return '카카오 로그인 중 오류가 발생했습니다. 잠시 후 다시 시도해 주세요.';
+  }
+
+  function consumePendingKakaoError() {
+    const msg = pendingKakaoError;
+    pendingKakaoError = '';
+    return msg;
+  }
+
+  async function processKakaoCallbackInUrl() {
+    const Firebase = window.ExamLog.Firebase;
+    const Store = window.ExamLog.Store;
+
+    // 1. Check query string error (?kakao_error=...)
+    try {
+      const url = new URL(window.location.href);
+      const errCode = url.searchParams.get('kakao_error');
+      if (errCode) {
+        pendingKakaoError = getKakaoErrorMessage(errCode);
+        url.searchParams.delete('kakao_error');
+        window.history.replaceState({}, document.title, url.pathname + url.search + url.hash);
+      }
+    } catch {
+      // ignore
+    }
+
+    // 2. Check hash fragment (#kakao_auth=...)
+    const hash = window.location.hash || '';
+    if (!hash.startsWith('#kakao_auth=')) return false;
+
+    const encoded = hash.slice('#kakao_auth='.length);
+    try {
+      window.history.replaceState({}, document.title, window.location.pathname + window.location.search);
+    } catch {
+      // ignore
+    }
+
+    let payload = null;
+    try {
+      payload = JSON.parse(decodeURIComponent(encoded));
+    } catch {
+      pendingKakaoError = '카카오 로그인 응답을 해석하지 못했습니다. 다시 시도해 주세요.';
+      return false;
+    }
+
+    if (!payload || !payload.token || !Firebase || !Firebase.isReady()) {
+      pendingKakaoError = '카카오 로그인을 완료하지 못했습니다. 다시 시도해 주세요.';
+      return false;
+    }
+
+    const res = await Firebase.signInWithKakaoCustomToken(payload);
+    if (!res.ok) {
+      pendingKakaoError = res.error || '카카오 로그인에 실패했습니다.';
+      return false;
+    }
+
+    const ban = await Firebase.checkUserBanStatus(res.user.uid, res.user.email);
+    if (ban) {
+      currentBanInfo = ban;
+      renderBannedScreen(ban);
+      return true;
+    }
+
+    Store.setAuthUser({
+      provider: 'kakao',
+      uid: res.user.uid,
+      email: res.user.email,
+      name: res.user.name,
+      photoURL: res.user.photoURL,
+      isReturningUser: Boolean(res.user.isReturningUser)
+    });
+    const finalNick = Store.getState().profile.nickname;
+    if (finalNick && Store.getState().profile.onboarded && Firebase.updateDisplayName) {
+      Firebase.updateDisplayName(finalNick);
+    }
+    saveKnownMember({ ...res.user, nickname: finalNick });
+    if (window.ExamLog.App) {
+      window.ExamLog.App.showToast(`${finalNick || res.user.name}님, 카카오 계정으로 로그인되었습니다!`);
+    }
+    return true;
+  }
+
   function initAuthListener() {
     const Firebase = window.ExamLog.Firebase;
     const Store = window.ExamLog.Store;
@@ -110,6 +208,14 @@
       authResolved = true;
       return;
     }
+
+    // Complete Kakao OAuth callback immediately if returning from /api/kakao-callback
+    processKakaoCallbackInUrl().finally(() => {
+      kakaoAuthInProgress = false;
+      if (window.ExamLog.LandingView) {
+        window.ExamLog.LandingView.render();
+      }
+    });
 
     // Safety fallback so initial auth check never hangs if network/SDK stalls
     const authCheckFallback = setTimeout(() => {
@@ -216,36 +322,11 @@
     return { ok: true, user: res.user };
   }
 
-  async function signInWithApple() {
-    const Firebase = window.ExamLog.Firebase;
-    if (!Firebase || !Firebase.isReady()) {
-      return { ok: false, error: 'Firebase 연결을 초기화하지 못했습니다. 페이지를 새로고침해 주세요.' };
-    }
-
-    const res = await Firebase.signInWithApplePopup();
-    if (!res.ok) return res;
-
-    const ban = await Firebase.checkUserBanStatus(res.user.uid, res.user.email);
-    if (ban) {
-      currentBanInfo = ban;
-      renderBannedScreen(ban);
-      return { ok: false, error: `회원 자격이 박탈된 계정입니다. (${ban.reason || '운영 정책 위반'})` };
-    }
-
-    window.ExamLog.Store.setAuthUser({
-      provider: 'apple',
-      uid: res.user.uid,
-      email: res.user.email,
-      name: res.user.name,
-      photoURL: res.user.photoURL,
-      isReturningUser: Boolean(res.user.isReturningUser)
-    });
-    const finalNick = window.ExamLog.Store.getState().profile.nickname;
-    if (finalNick && window.ExamLog.Store.getState().profile.onboarded && Firebase.updateDisplayName) {
-      Firebase.updateDisplayName(finalNick);
-    }
-    saveKnownMember({ ...res.user, nickname: finalNick });
-    return { ok: true, user: res.user };
+  function signInWithKakao(options) {
+    const opts = options || {};
+    const url = opts.forceLogin ? '/api/kakao-login?prompt=login' : '/api/kakao-login';
+    window.location.href = url;
+    return { ok: true, redirecting: true };
   }
 
   async function signOut() {
@@ -265,8 +346,9 @@
     isAuthChecking,
     saveKnownMember,
     getKnownMember,
+    consumePendingKakaoError,
     signInWithGoogle,
-    signInWithApple,
+    signInWithKakao,
     signOut
   };
 })();
