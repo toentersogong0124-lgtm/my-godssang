@@ -73,6 +73,8 @@
       hiddenSubjectIds: [],
       // Renamed preset subject titles { [subjectId]: newName }
       renamedSubjects: {},
+      // Pro feature: per-subject hierarchy { [subjectId]: [{ id, name, chapters: [{ id, name, done }] }] }
+      subjectHierarchy: {},
       activeTimer: null, // { subjectId, trackId, startedAt }
       focusGuard: {
         enabled: true,
@@ -118,6 +120,7 @@
       customTracks: Array.isArray(raw.customTracks) ? raw.customTracks : [],
       hiddenSubjectIds: Array.isArray(raw.hiddenSubjectIds) ? raw.hiddenSubjectIds : [],
       renamedSubjects: raw.renamedSubjects || {},
+      subjectHierarchy: (raw.subjectHierarchy && typeof raw.subjectHierarchy === 'object') ? raw.subjectHierarchy : {},
       focusGuard: {
         enabled: raw.focusGuard && typeof raw.focusGuard.enabled === 'boolean' ? raw.focusGuard.enabled : true,
         allowedApps: (raw.focusGuard && Array.isArray(raw.focusGuard.allowedApps) && raw.focusGuard.allowedApps.length > 0)
@@ -503,6 +506,91 @@
   }
 
   const FREE_CUSTOM_TRACK_LIMIT = 1;
+  const MAX_SUB_SUBJECTS = 3;
+  const MAX_SUB_CHAPTERS = 5;
+
+  function getSubjectHierarchy(subjectId) {
+    if (!state.subjectHierarchy || typeof state.subjectHierarchy !== 'object') {
+      state.subjectHierarchy = {};
+    }
+    if (!Array.isArray(state.subjectHierarchy[subjectId])) {
+      return [];
+    }
+    return state.subjectHierarchy[subjectId];
+  }
+
+  function addSubSubject(subjectId, name) {
+    const clean = String(name || '').trim();
+    if (!clean) return { ok: false, error: '세부과목 이름을 입력해 주세요.' };
+    if (!state.subjectHierarchy) state.subjectHierarchy = {};
+    if (!Array.isArray(state.subjectHierarchy[subjectId])) state.subjectHierarchy[subjectId] = [];
+    const list = state.subjectHierarchy[subjectId];
+    if (list.length >= MAX_SUB_SUBJECTS) {
+      return { ok: false, error: `세부과목은 과목당 최대 ${MAX_SUB_SUBJECTS}개까지 설정할 수 있습니다.` };
+    }
+    const item = {
+      id: window.ExamLog.DateUtils.uid('ssub'),
+      name: clean.slice(0, 28),
+      chapters: []
+    };
+    list.push(item);
+    save(true);
+    return { ok: true, item };
+  }
+
+  function renameSubSubject(subjectId, subSubId, nextName) {
+    const clean = String(nextName || '').trim();
+    if (!clean) return;
+    const list = getSubjectHierarchy(subjectId);
+    const target = list.find((s) => s.id === subSubId);
+    if (!target) return;
+    target.name = clean.slice(0, 28);
+    save(true);
+  }
+
+  function deleteSubSubject(subjectId, subSubId) {
+    if (!state.subjectHierarchy || !Array.isArray(state.subjectHierarchy[subjectId])) return;
+    state.subjectHierarchy[subjectId] = state.subjectHierarchy[subjectId].filter((s) => s.id !== subSubId);
+    save(true);
+  }
+
+  function addSubChapter(subjectId, subSubId, name) {
+    const clean = String(name || '').trim();
+    if (!clean) return { ok: false, error: '소목차 이름을 입력해 주세요.' };
+    const list = getSubjectHierarchy(subjectId);
+    const parent = list.find((s) => s.id === subSubId);
+    if (!parent) return { ok: false, error: '세부과목을 찾을 수 없습니다.' };
+    if (!Array.isArray(parent.chapters)) parent.chapters = [];
+    if (parent.chapters.length >= MAX_SUB_CHAPTERS) {
+      return { ok: false, error: `소목차는 세부과목당 최대 ${MAX_SUB_CHAPTERS}개까지 설정할 수 있습니다.` };
+    }
+    const chapter = {
+      id: window.ExamLog.DateUtils.uid('chap'),
+      name: clean.slice(0, 36),
+      done: false
+    };
+    parent.chapters.push(chapter);
+    save(true);
+    return { ok: true, chapter };
+  }
+
+  function toggleSubChapter(subjectId, subSubId, chapterId) {
+    const list = getSubjectHierarchy(subjectId);
+    const parent = list.find((s) => s.id === subSubId);
+    if (!parent || !Array.isArray(parent.chapters)) return;
+    const chap = parent.chapters.find((c) => c.id === chapterId);
+    if (!chap) return;
+    chap.done = !chap.done;
+    save(true);
+  }
+
+  function deleteSubChapter(subjectId, subSubId, chapterId) {
+    const list = getSubjectHierarchy(subjectId);
+    const parent = list.find((s) => s.id === subSubId);
+    if (!parent || !Array.isArray(parent.chapters)) return;
+    parent.chapters = parent.chapters.filter((c) => c.id !== chapterId);
+    save(true);
+  }
 
   function isAdmin() {
     const stateEmail = (state.auth && state.auth.email) || '';
@@ -864,6 +952,15 @@
     canWriteCommunity,
     canCreateMoreCustomTracks,
     FREE_CUSTOM_TRACK_LIMIT,
+    MAX_SUB_SUBJECTS,
+    MAX_SUB_CHAPTERS,
+    getSubjectHierarchy,
+    addSubSubject,
+    renameSubSubject,
+    deleteSubSubject,
+    addSubChapter,
+    toggleSubChapter,
+    deleteSubChapter,
     setTheme,
     setCustomBadge,
     getPrivateRooms,

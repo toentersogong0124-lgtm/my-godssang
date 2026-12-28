@@ -308,7 +308,8 @@
                 <span class="subject-color-bar" style="background:${s.color}; height:14px;"></span>
                 <span style="font-weight:600; font-size:13.5px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;">${escapeHtml(s.name)}</span>
               </div>
-              <div style="display:flex; gap:6px;">
+              <div style="display:flex; gap:6px; flex-wrap:wrap;">
+                <button type="button" class="btn btn-secondary btn-sm" data-hier-sub="${s.id}">${Store.isPro() ? '세부목차' : '🔒 세부목차'}</button>
                 <button type="button" class="btn btn-secondary btn-sm" data-rename-sub="${s.id}">이름 변경</button>
                 <button type="button" class="btn btn-danger btn-sm" data-delete-sub="${s.id}">삭제</button>
               </div>
@@ -545,6 +546,12 @@
     });
 
     body.querySelector('#subjectManageList').addEventListener('click', (e) => {
+      const hierBtn = e.target.closest('[data-hier-sub]');
+      if (hierBtn) {
+        window.ExamLog.App.openSubjectHierarchyModal(hierBtn.dataset.hierSub);
+        return;
+      }
+
       const renameBtn = e.target.closest('[data-rename-sub]');
       if (renameBtn) {
         const subId = renameBtn.dataset.renameSub;

@@ -96,6 +96,177 @@
     releaseScreenWakeLock();
   }
 
+  function renderSubjectHierarchyModal(subjectId) {
+    const Store = window.ExamLog.Store;
+    const { escapeHtml } = window.ExamLog.DateUtils;
+    const body = document.getElementById('subjectHierarchyBody');
+    const titleEl = document.getElementById('subjectHierarchyTitle');
+    if (!body) return;
+
+    const sub = Store.findSubjectById(subjectId);
+    const subName = sub ? sub.name : '과목';
+    const items = Store.getSubjectHierarchy(subjectId);
+    const maxSub = Store.MAX_SUB_SUBJECTS;
+    const maxChap = Store.MAX_SUB_CHAPTERS;
+
+    titleEl.textContent = `${subName} — 세부과목 · 소목차 관리`;
+
+    body.innerHTML = `
+      <div class="guard-notice-box" style="margin-bottom:0;">
+        <strong>유료 패스 전용 계층 학습 관리</strong><br />
+        과목 하나당 <strong>세부과목 최대 ${maxSub}개</strong>(예: 중급회계 · 고급회계 · 원가회계), 각 세부과목당 <strong>소목차 최대 ${maxChap}개</strong>(예: 재고자산, 유형자산, 리스회계 등)를 등록하고 완료 진도를 체크할 수 있습니다.
+      </div>
+
+      <form id="addSubSubjectForm" style="display:flex; gap:8px; flex-wrap:wrap; align-items:center;">
+        <input
+          type="text"
+          class="input"
+          id="newSubSubjectInput"
+          placeholder="세부과목 입력 (예: 중급회계, 고급회계, 세법총론)"
+          maxlength="28"
+          style="flex:1; min-width:200px;"
+          ${items.length >= maxSub ? 'disabled' : 'required'}
+        />
+        <button type="submit" class="btn btn-primary" ${items.length >= maxSub ? 'disabled' : ''}>
+          + 세부과목 추가 (${items.length}/${maxSub})
+        </button>
+      </form>
+
+      ${items.length === 0 ? `
+        <div class="empty-state" style="padding:26px 14px; border:1px dashed var(--border-strong); border-radius:var(--radius-md);">
+          <strong>아직 등록된 세부과목이 없습니다</strong>
+          위 입력창에 세부과목(최대 ${maxSub}개)을 추가한 뒤, 각 세부과목 아래에 소목차(최대 ${maxChap}개)를 구성해 보세요.
+        </div>
+      ` : `
+        <div class="hierarchy-list" id="hierarchyList">
+          ${items.map((ss, idx) => {
+            const chaps = Array.isArray(ss.chapters) ? ss.chapters : [];
+            const doneCount = chaps.filter((c) => c.done).length;
+            return `
+              <div class="hierarchy-card" data-ssub-id="${ss.id}">
+                <div class="hierarchy-card-head">
+                  <div style="display:flex; align-items:center; gap:8px; min-width:0;">
+                    <span class="badge badge-indigo mono">세부 ${idx + 1}</span>
+                    <strong style="font-size:14.5px; color:var(--text-primary);">${escapeHtml(ss.name)}</strong>
+                    <span class="badge badge-slate mono">소목차 ${doneCount}/${chaps.length} 완료</span>
+                  </div>
+                  <div style="display:flex; gap:5px;">
+                    <button type="button" class="btn btn-secondary btn-sm" data-rename-ssub="${ss.id}">이름 수정</button>
+                    <button type="button" class="btn btn-danger btn-sm" data-del-ssub="${ss.id}">삭제</button>
+                  </div>
+                </div>
+
+                <div class="hierarchy-chapters">
+                  ${chaps.length === 0 ? '<div style="font-size:12px; color:var(--text-muted); padding:4px 2px;">등록된 소목차가 없습니다. 아래에서 추가해 보세요 (최대 5개).</div>' : chaps.map((ch, cIdx) => `
+                    <div class="hierarchy-chapter-row ${ch.done ? 'is-done' : ''}">
+                      <label class="hierarchy-chapter-check">
+                        <input type="checkbox" data-toggle-chap="${ch.id}" data-parent-ssub="${ss.id}" ${ch.done ? 'checked' : ''} />
+                        <span class="mono" style="font-size:11.5px; color:var(--text-muted);">${cIdx + 1}.</span>
+                        <span class="hierarchy-chapter-name">${escapeHtml(ch.name)}</span>
+                      </label>
+                      <button type="button" class="btn btn-secondary btn-sm" data-del-chap="${ch.id}" data-parent-ssub="${ss.id}" style="padding:1px 7px; color:var(--danger-text);">×</button>
+                    </div>
+                  `).join('')}
+                </div>
+
+                <form class="hierarchy-chap-form" data-add-chap-form="${ss.id}">
+                  <input
+                    type="text"
+                    class="input"
+                    placeholder="소목차 입력 (예: 1장 재고자산, 2장 유형자산...)"
+                    maxlength="36"
+                    style="padding:7px 10px; font-size:12.5px;"
+                    ${chaps.length >= maxChap ? 'disabled' : 'required'}
+                  />
+                  <button type="submit" class="btn btn-secondary btn-sm" ${chaps.length >= maxChap ? 'disabled' : ''}>
+                    + 소목차 (${chaps.length}/${maxChap})
+                  </button>
+                </form>
+              </div>
+            `;
+          }).join('')}
+        </div>
+      `}
+    `;
+
+    body.querySelector('#addSubSubjectForm').addEventListener('submit', (e) => {
+      e.preventDefault();
+      const input = body.querySelector('#newSubSubjectInput');
+      const res = Store.addSubSubject(subjectId, input.value);
+      if (!res.ok) {
+        showToast(res.error);
+        return;
+      }
+      renderSubjectHierarchyModal(subjectId);
+      showToast(`'${res.item.name}' 세부과목을 추가했습니다.`);
+    });
+
+    const listEl = body.querySelector('#hierarchyList');
+    if (listEl) {
+      listEl.addEventListener('click', (e) => {
+        const renameBtn = e.target.closest('[data-rename-ssub]');
+        if (renameBtn) {
+          const id = renameBtn.dataset.renameSsub;
+          const target = items.find((s) => s.id === id);
+          const next = prompt('세부과목 이름을 수정하세요:', target ? target.name : '');
+          if (next && next.trim()) {
+            Store.renameSubSubject(subjectId, id, next);
+            renderSubjectHierarchyModal(subjectId);
+            showToast('세부과목 이름을 수정했습니다.');
+          }
+          return;
+        }
+
+        const delSubBtn = e.target.closest('[data-del-ssub]');
+        if (delSubBtn) {
+          if (!confirm('이 세부과목과 하위 소목차를 모두 삭제할까요?')) return;
+          Store.deleteSubSubject(subjectId, delSubBtn.dataset.delSsub);
+          renderSubjectHierarchyModal(subjectId);
+          showToast('세부과목을 삭제했습니다.');
+          return;
+        }
+
+        const delChapBtn = e.target.closest('[data-del-chap]');
+        if (delChapBtn) {
+          Store.deleteSubChapter(subjectId, delChapBtn.dataset.parentSsub, delChapBtn.dataset.delChap);
+          renderSubjectHierarchyModal(subjectId);
+        }
+      });
+
+      listEl.addEventListener('change', (e) => {
+        const chk = e.target.closest('[data-toggle-chap]');
+        if (!chk) return;
+        Store.toggleSubChapter(subjectId, chk.dataset.parentSsub, chk.dataset.toggleChap);
+        renderSubjectHierarchyModal(subjectId);
+      });
+
+      listEl.addEventListener('submit', (e) => {
+        const form = e.target.closest('[data-add-chap-form]');
+        if (!form) return;
+        e.preventDefault();
+        const input = form.querySelector('input');
+        const res = Store.addSubChapter(subjectId, form.dataset.addChapForm, input.value);
+        if (!res.ok) {
+          showToast(res.error);
+          return;
+        }
+        renderSubjectHierarchyModal(subjectId);
+        showToast('소목차를 추가했습니다.');
+      });
+    }
+  }
+
+  function openSubjectHierarchyModal(subjectId) {
+    const Store = window.ExamLog.Store;
+    if (!Store.isPro()) {
+      openPricingModal();
+      showToast('과목별 세부과목(3개)·소목차(5개) 설정은 유료 패스 전용입니다.');
+      return;
+    }
+    renderSubjectHierarchyModal(subjectId);
+    openModal('subjectHierarchyModal');
+  }
+
   function openPhotoLightbox(src, title) {
     const img = document.getElementById('photoLightboxImg');
     const titleEl = document.getElementById('photoLightboxTitle');
@@ -221,7 +392,7 @@
             </div>
             <div class="pricing-price mono">8,000원 <span>/ 년</span></div>
             <p style="font-size:12px; color:var(--text-secondary); margin-top:6px;">
-              광고 전면 제거 · 커스텀 트랙 무제한 · 다크모드/뱃지 · 월간/연간 통계 · CSV 리포트 · 비공개 스터디 방
+              광고 전면 제거 · <strong>과목별 세부과목 3개 &amp; 소목차 5개 설정</strong> · 커스텀 트랙 무제한 · 다크모드/뱃지 · 월간/연간 통계 · CSV 리포트 · 비공개 스터디 방
             </p>
           </div>
           <button type="button" class="btn btn-primary" data-select-tier="annual" ${tier === 'annual' ? 'disabled' : ''}>
@@ -262,9 +433,9 @@
               <td>무료 기능 전체 포함 +<br />· <strong>앱 내 광고 전면 제거</strong> (가장 기본)</td>
             </tr>
             <tr>
-              <td>커스터마이징</td>
-              <td>· 기본 테마 2종<br />· 커스텀 트랙(나만의 커리큘럼) 1개 생성 (수정·삭제 자유)</td>
-              <td>· <strong>커스텀 트랙 무제한 생성</strong><br />· 프리미엄 테마 / 다크모드 / 닉네임 꾸미기 뱃지</td>
+              <td>커스터마이징 · 세부 목차</td>
+              <td>· 기본 테마 2종<br />· 커스텀 트랙(나만의 커리큘럼) 1개 생성 (수정·삭제 자유)<br />· 기본 과목 단위 타이머</td>
+              <td>· <strong>과목별 세부과목 최대 3개 &amp; 소목차 최대 5개 계층 설정</strong><br />&nbsp;&nbsp;<span style="font-size:11.5px; color:var(--text-muted);">(예: 회계학 → 중급회계·고급회계·원가회계 → 단원별 소목차 5개 진도 체크)</span><br />· <strong>커스텀 트랙 무제한 생성</strong><br />· 프리미엄 테마 / 다크모드 / 닉네임 꾸미기 뱃지</td>
             </tr>
             <tr>
               <td>통계·데이터</td>
@@ -865,6 +1036,7 @@
       switchTab,
       openSettingsModal,
       openBlackoutMode,
+      openSubjectHierarchyModal,
       openPhotoLightbox,
       openLegalModal,
       openPricingModal,
@@ -881,7 +1053,7 @@
         swRefreshing = true;
         window.location.reload();
       });
-      navigator.serviceWorker.register('./sw.js?v=20261228g').then((reg) => {
+      navigator.serviceWorker.register('./sw.js?v=20261228h').then((reg) => {
         reg.update().catch(() => {});
       }).catch(() => {});
     }

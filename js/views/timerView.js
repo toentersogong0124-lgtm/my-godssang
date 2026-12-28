@@ -192,6 +192,8 @@
             const studiedSec = TimerEngine.getSubjectSecondsOnDate(today, sub.id);
             const plannedMin = dayRec.subjectPlannedMin[sub.id] || 0;
             const pct = plannedMin > 0 ? Math.min(100, Math.round((studiedSec / (plannedMin * 60)) * 100)) : 0;
+            const hierarchy = Store.getSubjectHierarchy(sub.id);
+            const isPro = Store.isPro();
 
             return `
               <div class="subject-card ${isActive ? 'is-active' : ''}" data-subject-id="${sub.id}" role="button" tabindex="0" aria-pressed="${isActive ? 'true' : 'false'}">
@@ -207,10 +209,25 @@
                   ${DateUtils.formatHMS(studiedSec)}
                 </div>
 
+                ${isPro && hierarchy.length > 0 ? `
+                  <div class="subject-sub-preview">
+                    ${hierarchy.map((ss) => {
+                      const chs = Array.isArray(ss.chapters) ? ss.chapters : [];
+                      const doneN = chs.filter((c) => c.done).length;
+                      return `<span class="subject-sub-tag">${escapeHtml(ss.name)}${chs.length > 0 ? ` <strong class="mono">${doneN}/${chs.length}</strong>` : ''}</span>`;
+                    }).join('')}
+                  </div>
+                ` : ''}
+
                 <div class="subject-meta-row">
-                  <button type="button" class="subject-plan-btn" data-edit-plan="${sub.id}" title="오늘 계획 시간 설정">
-                    오늘 계획 <strong class="mono">${DateUtils.formatHMFromMin(plannedMin)}</strong>
-                  </button>
+                  <div style="display:flex; align-items:center; gap:6px; flex-wrap:wrap;">
+                    <button type="button" class="subject-plan-btn" data-edit-plan="${sub.id}" title="오늘 계획 시간 설정">
+                      오늘 계획 <strong class="mono">${DateUtils.formatHMFromMin(plannedMin)}</strong>
+                    </button>
+                    <button type="button" class="subject-plan-btn" data-open-hierarchy="${sub.id}" title="유료 패스: 세부과목(3개)·소목차(5개) 관리">
+                      ${isPro ? `📂 세부목차${hierarchy.length > 0 ? ` (${hierarchy.length}/3)` : ''}` : '🔒 세부목차'}
+                    </button>
+                  </div>
                   <span class="mono" data-subject-pct="${sub.id}">${plannedMin > 0 ? `${pct}%` : '목표 없음'}</span>
                 </div>
 
@@ -331,6 +348,12 @@
           window.ExamLog.App.openPlanEditModal(planBtn.dataset.editPlan);
           return;
         }
+        const hierBtn = e.target.closest('[data-open-hierarchy]');
+        if (hierBtn) {
+          e.stopPropagation();
+          window.ExamLog.App.openSubjectHierarchyModal(hierBtn.dataset.openHierarchy);
+          return;
+        }
         const card = e.target.closest('[data-subject-id]');
         if (!card) return;
         handleCardToggle(card.dataset.subjectId);
@@ -339,7 +362,7 @@
       grid.addEventListener('keydown', (e) => {
         if (e.key !== 'Enter' && e.key !== ' ') return;
         const card = e.target.closest('[data-subject-id]');
-        if (!card || e.target.closest('[data-edit-plan]')) return;
+        if (!card || e.target.closest('[data-edit-plan]') || e.target.closest('[data-open-hierarchy]')) return;
         e.preventDefault();
         handleCardToggle(card.dataset.subjectId);
       });
