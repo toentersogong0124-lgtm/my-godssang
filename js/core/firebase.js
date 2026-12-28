@@ -280,14 +280,15 @@
     const me = getCurrentUser();
     if (!firestore || !me) throw new Error('로그인이 필요합니다.');
 
+    const isAdminUser = isAdminEmail(me.email);
     const docRef = await firestore.collection('community_posts').add({
       trackId,
-      author: author || me.displayName || '수험생',
-      authorPhoto: authorPhoto || '',
+      author: isAdminUser ? '관리자' : (author || me.displayName || '수험생'),
+      authorPhoto: isAdminUser ? '' : (authorPhoto || ''),
       authorUid: me.uid,
       authorEmail: me.email || '',
       authorTier: authorTier || 'free',
-      isAdminAuthor: isAdminEmail(me.email),
+      isAdminAuthor: isAdminUser,
       isExcellentAuthor: Boolean(isExcellentAuthor),
       category: category || 'free',
       content: content.trim(),
@@ -344,15 +345,16 @@
     const me = getCurrentUser();
     if (!firestore || !me) throw new Error('로그인이 필요합니다.');
 
+    const isAdminUser = isAdminEmail(me.email);
     const ref = firestore.collection('community_posts').doc(postId);
     const commentObj = {
       id: window.ExamLog.DateUtils.uid('cmt'),
-      author: author || me.displayName || '수험생',
-      authorPhoto: authorPhoto || '',
+      author: isAdminUser ? '관리자' : (author || me.displayName || '수험생'),
+      authorPhoto: isAdminUser ? '' : (authorPhoto || ''),
       authorUid: me.uid,
       authorEmail: me.email || '',
       authorTier: authorTier || 'free',
-      isAdminAuthor: isAdminEmail(me.email),
+      isAdminAuthor: isAdminUser,
       isExcellentAuthor: Boolean(isExcellentAuthor),
       moderationStatus: moderationStatus || 'approved',
       moderationCategory: moderationCategory || '',

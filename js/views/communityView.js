@@ -333,11 +333,12 @@
         <form class="card community-composer" id="communityPostForm">
           <div class="composer-top">
             <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
-              <span class="post-avatar">${state.profile.avatarUrl ? `<img src="${escapeHtml(state.profile.avatarUrl)}" alt="내 프로필" />` : escapeHtml((state.profile.nickname || '나').slice(0, 1))}</span>
-              <strong style="font-size:13.5px;">${escapeHtml(state.profile.nickname || '열공수험생')}</strong>
-              ${isAdmin ? '<span class="badge badge-admin">🛡️ 관리자</span>' : ''}
-              ${isExcellent ? '<span class="badge badge-excellent">🏅 우수회원</span>' : ''}
-              ${state.profile.customBadge && isPro ? `<span class="badge badge-gold">${escapeHtml(state.profile.customBadge)}</span>` : (isLifetime ? '<span class="badge badge-gold">👑 평생 회원</span>' : '')}
+              <span class="post-avatar">${isAdmin ? '🛡️' : (state.profile.avatarUrl ? `<img src="${escapeHtml(state.profile.avatarUrl)}" alt="내 프로필" />` : escapeHtml((state.profile.nickname || '나').slice(0, 1)))}</span>
+              ${isAdmin
+                ? '<span class="badge badge-admin" style="font-size:12.5px; padding:3px 10px;">🛡️ 관리자</span>'
+                : `<strong style="font-size:13.5px;">${escapeHtml(state.profile.nickname || '열공수험생')}</strong>`}
+              ${!isAdmin && isExcellent ? '<span class="badge badge-excellent">🏅 우수회원</span>' : ''}
+              ${!isAdmin && state.profile.customBadge && isPro ? `<span class="badge badge-gold">${escapeHtml(state.profile.customBadge)}</span>` : (!isAdmin && isLifetime ? '<span class="badge badge-gold">👑 평생 회원</span>' : '')}
               <span style="font-size:12px; color:var(--text-muted);">· ${escapeHtml(track.name)}</span>
             </div>
 
@@ -418,11 +419,12 @@
               <article class="card post-card ${(postFlag || isPendingPost) ? 'is-flagged-card' : ''}" data-post-id="${post.id}">
                 <div class="post-head">
                   <div class="post-author-row">
-                    <span class="post-avatar">${post.authorPhoto ? `<img src="${escapeHtml(post.authorPhoto)}" alt="프로필" />` : escapeHtml((post.author || '?').slice(0, 1))}</span>
-                    <span class="post-author">${escapeHtml(post.author)}</span>
-                    ${showPostAdminBadge ? '<span class="badge badge-admin">🛡️ 관리자</span>' : ''}
-                    ${showPostExcellentBadge ? '<span class="badge badge-excellent">🏅 우수회원</span>' : ''}
-                    ${post.authorTier === 'lifetime' ? '<span class="badge badge-gold">👑 평생 회원</span>' : ''}
+                    <span class="post-avatar">${showPostAdminBadge ? '🛡️' : (post.authorPhoto ? `<img src="${escapeHtml(post.authorPhoto)}" alt="프로필" />` : escapeHtml((post.author || '?').slice(0, 1)))}</span>
+                    ${showPostAdminBadge
+                      ? '<span class="badge badge-admin" style="font-size:12px; padding:3px 9px;">🛡️ 관리자</span>'
+                      : `<span class="post-author">${escapeHtml(post.author)}</span>`}
+                    ${!showPostAdminBadge && showPostExcellentBadge ? '<span class="badge badge-excellent">🏅 우수회원</span>' : ''}
+                    ${!showPostAdminBadge && post.authorTier === 'lifetime' ? '<span class="badge badge-gold">👑 평생 회원</span>' : ''}
                     <span class="badge ${catMeta.badgeClass}">${catMeta.label}</span>
                     ${post.studyBadge ? `<span class="badge badge-emerald mono">⏱ ${escapeHtml(post.studyBadge)}</span>` : ''}
                     ${isDeleteLocked ? '<span class="badge badge-slate" title="댓글이 3개 이상 달린 게시글·댓글은 관리자만 삭제할 수 있습니다">🔒 삭제잠금(댓글3+)</span>' : ''}
@@ -490,10 +492,11 @@
                       return `
                         <div class="comment-item ${(cmtFlag || isPendingCmt) ? 'is-flagged-comment' : ''}">
                           <div>
-                            <span class="comment-author">${escapeHtml(c.author)}</span>
-                            ${showCmtAdminBadge ? '<span class="badge badge-admin" style="margin-right:5px; font-size:10.5px;">🛡️ 관리자</span>' : ''}
-                            ${showCmtExcellentBadge ? '<span class="badge badge-excellent" style="margin-right:5px; font-size:10px;">🏅 우수회원</span>' : ''}
-                            ${c.authorTier === 'lifetime' ? '<span class="badge badge-gold" style="margin-right:5px; font-size:10px;">👑 평생</span>' : ''}
+                            ${showCmtAdminBadge
+                              ? '<span class="badge badge-admin" style="margin-right:6px; font-size:11px; padding:2px 8px;">🛡️ 관리자</span>'
+                              : `<span class="comment-author">${escapeHtml(c.author)}</span>`}
+                            ${!showCmtAdminBadge && showCmtExcellentBadge ? '<span class="badge badge-excellent" style="margin-right:5px; font-size:10px;">🏅 우수회원</span>' : ''}
+                            ${!showCmtAdminBadge && c.authorTier === 'lifetime' ? '<span class="badge badge-gold" style="margin-right:5px; font-size:10px;">👑 평생</span>' : ''}
                             ${isPendingCmt ? `<span class="badge badge-amber" style="margin-right:5px; font-size:10px;">⏳ 비공개 대기${c.moderationCategory ? ` · ${escapeHtml(c.moderationCategory)}` : ''}</span>` : ''}
                             ${!isPendingCmt && cmtFlag ? `<span class="badge badge-danger-solid" style="margin-right:5px; font-size:10px;">⚠️ ${escapeHtml(cmtFlag.category)}</span>` : ''}
                             <span class="comment-text">${escapeHtml(c.text)}</span>
@@ -782,8 +785,8 @@
           submitBtn.disabled = true;
           try {
             const newId = await Firebase.addCommunityPost(viewingTrackId, {
-              author: state.profile.nickname || '수험생',
-              authorPhoto: state.profile.avatarUrl || '',
+              author: isAdmin ? '관리자' : (state.profile.nickname || '수험생'),
+              authorPhoto: isAdmin ? '' : (state.profile.avatarUrl || ''),
               authorTier: Store.getTier(),
               isExcellentAuthor: isExcellent,
               category: composerCategory,
@@ -1018,8 +1021,8 @@
       if (isCloudLive && !isSeed && Firebase && Firebase.getCurrentUser()) {
         try {
           await Firebase.addCommunityComment(postId, {
-            author: state.profile.nickname || '수험생',
-            authorPhoto: state.profile.avatarUrl || '',
+            author: isAdmin ? '관리자' : (state.profile.nickname || '수험생'),
+            authorPhoto: isAdmin ? '' : (state.profile.avatarUrl || ''),
             authorTier: Store.getTier(),
             isExcellentAuthor: isExcellent,
             text,

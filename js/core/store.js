@@ -906,14 +906,15 @@
     },
     addPost(trackId, { category, content, studyBadge, imageUrl, imageVerifiedLabel, moderationStatus, moderationCategory, moderationReason }) {
       const posts = this.getPosts(trackId);
+      const adminUser = isAdmin();
       const post = {
         id: window.ExamLog.DateUtils.uid('post'),
-        author: state.profile.nickname || '수험생',
-        authorPhoto: state.profile.avatarUrl || '',
+        author: adminUser ? '관리자' : (state.profile.nickname || '수험생'),
+        authorPhoto: adminUser ? '' : (state.profile.avatarUrl || ''),
         authorUid: (state.auth && state.auth.uid) || '',
         authorEmail: (state.auth && state.auth.email) || '',
         authorTier: getTier(),
-        isAdminAuthor: isAdmin(),
+        isAdminAuthor: adminUser,
         isExcellentAuthor: isExcellentMember(),
         category: category || 'free',
         content: content.trim(),
@@ -958,14 +959,15 @@
       const post = this.getPosts(trackId).find((p) => p.id === postId);
       if (!post) return;
       if (!Array.isArray(post.comments)) post.comments = [];
+      const adminUser = isAdmin();
       post.comments.push({
         id: window.ExamLog.DateUtils.uid('cmt'),
-        author: state.profile.nickname || '수험생',
-        authorPhoto: state.profile.avatarUrl || '',
+        author: adminUser ? '관리자' : (state.profile.nickname || '수험생'),
+        authorPhoto: adminUser ? '' : (state.profile.avatarUrl || ''),
         authorUid: (state.auth && state.auth.uid) || '',
         authorEmail: (state.auth && state.auth.email) || '',
         authorTier: getTier(),
-        isAdminAuthor: isAdmin(),
+        isAdminAuthor: adminUser,
         isExcellentAuthor: isExcellentMember(),
         moderationStatus: (moderationMeta && moderationMeta.moderationStatus) || 'approved',
         moderationCategory: (moderationMeta && moderationMeta.moderationCategory) || '',
