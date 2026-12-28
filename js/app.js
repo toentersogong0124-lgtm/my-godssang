@@ -301,7 +301,8 @@
           <ul>
             <li>커뮤니티는 서로의 학습을 응원하고 수험 정보를 나누는 공간입니다.</li>
             <li>사진 첨부는 책상 위 교재, 필기·펜, 노트·플래너, 독서실·인강 화면 등 <strong>공부 관련 사진</strong>에 한해 AI 자동 판별을 거쳐 업로드됩니다.</li>
-            <li>욕설·비방·도배·음란물·광고 스팸·타인 권리 침해 게시물은 사전 통보 없이 삭제되거나 회원 자격이 제한될 수 있습니다.</li>
+            <li>댓글이 <strong>3개 이상</strong> 달린 게시글·댓글은 답변·토론 보호를 위해 작성자 포함 일반 회원이 삭제할 수 없으며, <strong>관리자만 삭제</strong>할 수 있습니다.</li>
+            <li>욕설·비방·정치적 선동·도배·음란물·광고 스팸·타인 권리 침해 게시물은 비공개 대기 후 삭제되거나 회원 자격이 제한될 수 있습니다.</li>
           </ul>
 
           <h3>제4조 (서비스 변경 및 면책)</h3>
@@ -1053,7 +1054,7 @@
         swRefreshing = true;
         window.location.reload();
       });
-      navigator.serviceWorker.register('./sw.js?v=20261228j').then((reg) => {
+      navigator.serviceWorker.register('./sw.js?v=20261228k').then((reg) => {
         reg.update().catch(() => {});
       }).catch(() => {});
     }

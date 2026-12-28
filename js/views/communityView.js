@@ -206,6 +206,10 @@
     const isAdmin = Store.isAdmin();
     const isPro = Store.isPro();
     const isLifetime = Store.isLifetime();
+    const excellentInfo = Store.getWeeklyExcellentProgress();
+    const isExcellent = excellentInfo.achieved;
+    const myUid = (Firebase && Firebase.getCurrentUser() && Firebase.getCurrentUser().uid) || (state.auth && state.auth.uid) || '';
+    const myEmail = ((Firebase && Firebase.getCurrentUser() && Firebase.getCurrentUser().email) || (state.auth && state.auth.email) || '').trim().toLowerCase();
     const privateRooms = Store.getPrivateRooms();
 
     if (!viewingTrackId || (lastProfileTrackId !== state.profile.trackId && !String(viewingTrackId).startsWith('room_'))) {
@@ -255,10 +259,22 @@
         </div>
         <div style="display:flex; align-items:center; gap:6px; flex-wrap:wrap;">
           ${isAdmin ? '<span class="badge badge-admin">🛡️ 관리자</span>' : ''}
+          ${isExcellent ? '<span class="badge badge-excellent">🏅 우수회원</span>' : ''}
           <span class="badge ${isCloudLive ? 'badge-emerald' : 'badge-slate'}">
             ${isCloudLive ? '● 실시간 DB 연동' : '로컬 라운지'}
           </span>
         </div>
+      </div>
+
+      <div class="excellent-banner" style="margin-bottom:14px;">
+        <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
+          <span class="badge badge-excellent">🏅 우수회원 제도</span>
+          <span style="font-size:12.5px; color:var(--text-secondary);">
+            <strong>주간(월~일) 누적 공부시간 40시간 이상</strong> 달성 시 <strong>우수회원</strong> 배지가 자동 부여됩니다.
+            (내 이번 주 누적: <strong class="mono" style="color:var(--text-primary);">${DateUtils.formatHMFromSec(excellentInfo.seconds)}</strong> / 40시간${isExcellent ? ' · 🎉 달성!' : ''})
+          </span>
+        </div>
+        <span style="font-size:11.5px; color:var(--text-muted);">※ 댓글이 3개 이상 달린 게시글·댓글은 관리자 외 삭제할 수 없습니다.</span>
       </div>
 
       <div class="community-layout">
@@ -320,6 +336,7 @@
               <span class="post-avatar">${state.profile.avatarUrl ? `<img src="${escapeHtml(state.profile.avatarUrl)}" alt="내 프로필" />` : escapeHtml((state.profile.nickname || '나').slice(0, 1))}</span>
               <strong style="font-size:13.5px;">${escapeHtml(state.profile.nickname || '열공수험생')}</strong>
               ${isAdmin ? '<span class="badge badge-admin">🛡️ 관리자</span>' : ''}
+              ${isExcellent ? '<span class="badge badge-excellent">🏅 우수회원</span>' : ''}
               ${state.profile.customBadge && isPro ? `<span class="badge badge-gold">${escapeHtml(state.profile.customBadge)}</span>` : (isLifetime ? '<span class="badge badge-gold">👑 평생 회원</span>' : '')}
               <span style="font-size:12px; color:var(--text-muted);">· ${escapeHtml(track.name)}</span>
             </div>
@@ -384,7 +401,16 @@
               ? commentOpenState.get(post.id)
               : (comments.length > 0 || hasPendingCmtForAdmin);
             const isSeedPost = String(post.id).startsWith('seed_');
-            const showPostAdminBadge = Boolean(post.isAdminAuthor || (post.isMine && isAdmin));
+            const postEmailLow = String(post.authorEmail || '').trim().toLowerCase();
+            const isPostByMe = Boolean(post.isMine || (myUid && post.authorUid && post.authorUid === myUid) || (myEmail && postEmailLow && postEmailLow === myEmail));
+            const showPostAdminBadge = Boolean(
+              post.isAdminAuthor ||
+              (postEmailLow && Firebase && Firebase.isAdminEmail(postEmailLow)) ||
+              (isPostByMe && isAdmin)
+            );
+            const showPostExcellentBadge = Boolean(post.isExcellentAuthor || (isPostByMe && isExcellent));
+            const isDeleteLocked = rawComments.length >= 3;
+            const canDeletePost = isAdmin || (isPostByMe && !isDeleteLocked);
             const isPendingPost = post.moderationStatus === 'pending';
             const postFlag = isAdmin ? moderationFlags.get(`post:${post.id}`) : null;
 
@@ -395,17 +421,21 @@
                     <span class="post-avatar">${post.authorPhoto ? `<img src="${escapeHtml(post.authorPhoto)}" alt="프로필" />` : escapeHtml((post.author || '?').slice(0, 1))}</span>
                     <span class="post-author">${escapeHtml(post.author)}</span>
                     ${showPostAdminBadge ? '<span class="badge badge-admin">🛡️ 관리자</span>' : ''}
+                    ${showPostExcellentBadge ? '<span class="badge badge-excellent">🏅 우수회원</span>' : ''}
                     ${post.authorTier === 'lifetime' ? '<span class="badge badge-gold">👑 평생 회원</span>' : ''}
                     <span class="badge ${catMeta.badgeClass}">${catMeta.label}</span>
                     ${post.studyBadge ? `<span class="badge badge-emerald mono">⏱ ${escapeHtml(post.studyBadge)}</span>` : ''}
+                    ${isDeleteLocked ? '<span class="badge badge-slate" title="댓글이 3개 이상 달린 게시글·댓글은 관리자만 삭제할 수 있습니다">🔒 삭제잠금(댓글3+)</span>' : ''}
                     ${isPendingPost ? `<span class="badge badge-amber">⏳ 비공개 대기 중${post.moderationCategory ? ` · ${escapeHtml(post.moderationCategory)}` : ''}</span>` : ''}
                     ${!isPendingPost && postFlag ? `<span class="badge badge-danger-solid">⚠️ ${escapeHtml(postFlag.category)}</span>` : ''}
                   </div>
                   <div style="display:flex; align-items:center; gap:6px; flex-wrap:wrap;">
                     <span class="post-time">${DateUtils.formatRelativeTime(post.createdAt)}</span>
                     ${isAdmin && isPendingPost ? `<button type="button" class="btn btn-primary btn-sm" data-approve-post="${post.id}" data-is-seed="${isSeedPost ? '1' : '0'}" style="padding:2px 9px; font-size:11.5px;">✓ 공개 승인</button>` : ''}
-                    ${isAdmin && !post.isMine ? `<button type="button" class="btn btn-danger btn-sm" data-ban-user-uid="${escapeHtml(post.authorUid || '')}" data-ban-user-email="${escapeHtml(post.authorEmail || '')}" data-ban-user-name="${escapeHtml(post.author || '')}" style="padding:2px 8px; font-size:11.5px;">자격 박탈</button>` : ''}
-                    ${(post.isMine || isAdmin) ? `<button type="button" class="btn btn-secondary btn-sm" data-del-post="${post.id}" data-is-seed="${isSeedPost ? '1' : '0'}" style="padding:2px 8px; color:var(--danger-text);">${!post.isMine && isAdmin ? '관리자 삭제' : '삭제'}</button>` : ''}
+                    ${isAdmin && !isPostByMe ? `<button type="button" class="btn btn-danger btn-sm" data-ban-user-uid="${escapeHtml(post.authorUid || '')}" data-ban-user-email="${escapeHtml(post.authorEmail || '')}" data-ban-user-name="${escapeHtml(post.author || '')}" style="padding:2px 8px; font-size:11.5px;">자격 박탈</button>` : ''}
+                    ${canDeletePost
+                      ? `<button type="button" class="btn btn-secondary btn-sm" data-del-post="${post.id}" data-is-seed="${isSeedPost ? '1' : '0'}" style="padding:2px 8px; color:var(--danger-text);">${!isPostByMe && isAdmin ? '관리자 삭제' : '삭제'}</button>`
+                      : (isPostByMe && isDeleteLocked ? '<button type="button" class="btn btn-secondary btn-sm" data-locked-delete="1" style="padding:2px 8px; opacity:0.65;">🔒 삭제 불가</button>' : '')}
                   </div>
                 </div>
 
@@ -446,14 +476,23 @@
                 ${isOpen ? `
                   <div class="comments-box">
                     ${comments.map((c) => {
-                      const showCmtAdminBadge = Boolean(c.isAdminAuthor || (c.isMine && isAdmin));
+                      const cEmailLow = String(c.authorEmail || '').trim().toLowerCase();
+                      const isCmtByMe = Boolean(c.isMine || (myUid && c.authorUid && c.authorUid === myUid) || (myEmail && cEmailLow && cEmailLow === myEmail));
+                      const showCmtAdminBadge = Boolean(
+                        c.isAdminAuthor ||
+                        (cEmailLow && Firebase && Firebase.isAdminEmail(cEmailLow)) ||
+                        (isCmtByMe && isAdmin)
+                      );
+                      const showCmtExcellentBadge = Boolean(c.isExcellentAuthor || (isCmtByMe && isExcellent));
+                      const canDeleteCmt = isAdmin || (isCmtByMe && !isDeleteLocked);
                       const isPendingCmt = c.moderationStatus === 'pending';
                       const cmtFlag = isAdmin ? moderationFlags.get(`cmt:${post.id}:${c.id}`) : null;
                       return `
                         <div class="comment-item ${(cmtFlag || isPendingCmt) ? 'is-flagged-comment' : ''}">
                           <div>
                             <span class="comment-author">${escapeHtml(c.author)}</span>
-                            ${showCmtAdminBadge ? '<span class="badge badge-admin" style="margin-right:5px; font-size:10px;">🛡️ 관리자</span>' : ''}
+                            ${showCmtAdminBadge ? '<span class="badge badge-admin" style="margin-right:5px; font-size:10.5px;">🛡️ 관리자</span>' : ''}
+                            ${showCmtExcellentBadge ? '<span class="badge badge-excellent" style="margin-right:5px; font-size:10px;">🏅 우수회원</span>' : ''}
                             ${c.authorTier === 'lifetime' ? '<span class="badge badge-gold" style="margin-right:5px; font-size:10px;">👑 평생</span>' : ''}
                             ${isPendingCmt ? `<span class="badge badge-amber" style="margin-right:5px; font-size:10px;">⏳ 비공개 대기${c.moderationCategory ? ` · ${escapeHtml(c.moderationCategory)}` : ''}</span>` : ''}
                             ${!isPendingCmt && cmtFlag ? `<span class="badge badge-danger-solid" style="margin-right:5px; font-size:10px;">⚠️ ${escapeHtml(cmtFlag.category)}</span>` : ''}
@@ -463,8 +502,10 @@
                           <div style="display:flex; align-items:center; gap:5px; flex-shrink:0; flex-wrap:wrap;">
                             <span class="post-time">${DateUtils.formatRelativeTime(c.createdAt)}</span>
                             ${isAdmin && isPendingCmt ? `<button type="button" class="btn btn-primary btn-sm" data-approve-comment="${c.id}" data-parent-post="${post.id}" data-is-seed="${isSeedPost ? '1' : '0'}" style="padding:2px 8px; font-size:11px;">✓ 공개 승인</button>` : ''}
-                            ${isAdmin && !c.isMine ? `<button type="button" class="post-act-btn" data-ban-user-uid="${escapeHtml(c.authorUid || '')}" data-ban-user-email="${escapeHtml(c.authorEmail || '')}" data-ban-user-name="${escapeHtml(c.author || '')}" style="padding:2px 6px; font-size:11px; color:var(--danger-text);" title="회원 자격 박탈">박탈</button>` : ''}
-                            ${(c.isMine || isAdmin) ? `<button type="button" class="post-act-btn" data-del-comment="${c.id}" data-parent-post="${post.id}" data-is-seed="${isSeedPost ? '1' : '0'}" style="padding:2px 7px; font-size:11.5px; color:var(--danger-text); font-weight:700;" title="댓글 삭제">${!c.isMine && isAdmin ? '관리자 삭제' : '×'}</button>` : ''}
+                            ${isAdmin && !isCmtByMe ? `<button type="button" class="post-act-btn" data-ban-user-uid="${escapeHtml(c.authorUid || '')}" data-ban-user-email="${escapeHtml(c.authorEmail || '')}" data-ban-user-name="${escapeHtml(c.author || '')}" style="padding:2px 6px; font-size:11px; color:var(--danger-text);" title="회원 자격 박탈">박탈</button>` : ''}
+                            ${canDeleteCmt
+                              ? `<button type="button" class="post-act-btn" data-del-comment="${c.id}" data-parent-post="${post.id}" data-is-seed="${isSeedPost ? '1' : '0'}" style="padding:2px 7px; font-size:11.5px; color:var(--danger-text); font-weight:700;" title="댓글 삭제">${!isCmtByMe && isAdmin ? '관리자 삭제' : '×'}</button>`
+                              : (isCmtByMe && isDeleteLocked ? '<button type="button" class="post-act-btn" data-locked-delete="1" style="padding:2px 6px; font-size:11px; opacity:0.65;" title="댓글 3개 이상 시 관리자만 삭제 가능">🔒</button>' : '')}
                           </div>
                         </div>
                       `;
@@ -744,6 +785,7 @@
               author: state.profile.nickname || '수험생',
               authorPhoto: state.profile.avatarUrl || '',
               authorTier: Store.getTier(),
+              isExcellentAuthor: isExcellent,
               category: composerCategory,
               content,
               studyBadge: attach ? todayBadgeText : '',
@@ -893,10 +935,20 @@
         return;
       }
 
+      if (e.target.closest('[data-locked-delete]')) {
+        window.ExamLog.App.showToast('댓글이 3개 이상 달린 게시글·댓글은 관리자만 삭제할 수 있습니다.');
+        return;
+      }
+
       const delPostBtn = e.target.closest('[data-del-post]');
       if (delPostBtn) {
-        if (!confirm('이 글을 삭제할까요?')) return;
         const pid = delPostBtn.dataset.delPost;
+        const targetPost = rawPosts.find((p) => p.id === pid);
+        if (!isAdmin && targetPost && (targetPost.comments || []).length >= 3) {
+          window.ExamLog.App.showToast('댓글이 3개 이상 달린 게시글은 관리자만 삭제할 수 있습니다.');
+          return;
+        }
+        if (!confirm('이 글을 삭제할까요?')) return;
         const isSeed = delPostBtn.dataset.isSeed === '1';
         if (isCloudLive && !isSeed && Firebase) {
           try {
@@ -914,8 +966,13 @@
 
       const delCmtBtn = e.target.closest('[data-del-comment]');
       if (delCmtBtn) {
-        if (!confirm('이 댓글을 삭제할까요?')) return;
         const pid = delCmtBtn.dataset.parentPost;
+        const targetPost = rawPosts.find((p) => p.id === pid);
+        if (!isAdmin && targetPost && (targetPost.comments || []).length >= 3) {
+          window.ExamLog.App.showToast('댓글이 3개 이상 달린 글의 댓글은 관리자만 삭제할 수 있습니다.');
+          return;
+        }
+        if (!confirm('이 댓글을 삭제할까요?')) return;
         const cid = delCmtBtn.dataset.delComment;
         const isSeed = delCmtBtn.dataset.isSeed === '1';
         if (isCloudLive && !isSeed && Firebase) {
@@ -964,6 +1021,7 @@
             author: state.profile.nickname || '수험생',
             authorPhoto: state.profile.avatarUrl || '',
             authorTier: Store.getTier(),
+            isExcellentAuthor: isExcellent,
             text,
             ...modMeta
           });

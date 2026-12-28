@@ -217,17 +217,28 @@
           snap.forEach((doc) => {
             const data = doc.data() || {};
             const me = getCurrentUser();
-            const uid = me ? me.uid : null;
+            const storedAuth = window.ExamLog.Store && window.ExamLog.Store.getState().auth;
+            const uid = (me && me.uid) || (storedAuth && storedAuth.uid) || null;
+            const myEmail = ((me && me.email) || (storedAuth && storedAuth.email) || '').trim().toLowerCase();
             const likedBy = Array.isArray(data.likedBy) ? data.likedBy : [];
             const comments = Array.isArray(data.comments)
-              ? data.comments.map((c) => ({
-                  ...c,
-                  moderationStatus: c.moderationStatus || 'approved',
-                  moderationCategory: c.moderationCategory || '',
-                  moderationReason: c.moderationReason || '',
-                  isMine: Boolean(uid && c.authorUid === uid)
-                }))
+              ? data.comments.map((c) => {
+                  const cEmail = String(c.authorEmail || '').trim().toLowerCase();
+                  const isCmtMine = Boolean((uid && c.authorUid === uid) || (myEmail && cEmail && cEmail === myEmail));
+                  return {
+                    ...c,
+                    isAdminAuthor: Boolean(c.isAdminAuthor || isAdminEmail(c.authorEmail)),
+                    isExcellentAuthor: Boolean(c.isExcellentAuthor),
+                    moderationStatus: c.moderationStatus || 'approved',
+                    moderationCategory: c.moderationCategory || '',
+                    moderationReason: c.moderationReason || '',
+                    isMine: isCmtMine
+                  };
+                })
               : [];
+
+            const postEmail = String(data.authorEmail || '').trim().toLowerCase();
+            const isPostMine = Boolean((uid && data.authorUid === uid) || (myEmail && postEmail && postEmail === myEmail));
 
             list.push({
               id: doc.id,
@@ -238,6 +249,7 @@
               authorEmail: data.authorEmail || '',
               authorTier: data.authorTier || 'free',
               isAdminAuthor: Boolean(data.isAdminAuthor || isAdminEmail(data.authorEmail)),
+              isExcellentAuthor: Boolean(data.isExcellentAuthor),
               category: data.category || 'free',
               content: data.content || '',
               studyBadge: data.studyBadge || '',
@@ -249,7 +261,7 @@
               likes: likedBy.length,
               likedBy,
               likedByMe: Boolean(uid && likedBy.includes(uid)),
-              isMine: Boolean(uid && data.authorUid === uid),
+              isMine: isPostMine,
               createdAt: typeof data.createdAt === 'number' ? data.createdAt : Date.now(),
               comments
             });
@@ -263,7 +275,7 @@
       );
   }
 
-  async function addCommunityPost(trackId, { author, authorPhoto, authorTier, category, content, studyBadge, imageUrl, imageVerifiedLabel, moderationStatus, moderationCategory, moderationReason }) {
+  async function addCommunityPost(trackId, { author, authorPhoto, authorTier, isExcellentAuthor, category, content, studyBadge, imageUrl, imageVerifiedLabel, moderationStatus, moderationCategory, moderationReason }) {
     const firestore = getDb();
     const me = getCurrentUser();
     if (!firestore || !me) throw new Error('로그인이 필요합니다.');
@@ -276,6 +288,7 @@
       authorEmail: me.email || '',
       authorTier: authorTier || 'free',
       isAdminAuthor: isAdminEmail(me.email),
+      isExcellentAuthor: Boolean(isExcellentAuthor),
       category: category || 'free',
       content: content.trim(),
       studyBadge: studyBadge || '',
@@ -326,7 +339,7 @@
     });
   }
 
-  async function addCommunityComment(postId, { author, authorPhoto, authorTier, text, moderationStatus, moderationCategory, moderationReason }) {
+  async function addCommunityComment(postId, { author, authorPhoto, authorTier, isExcellentAuthor, text, moderationStatus, moderationCategory, moderationReason }) {
     const firestore = getDb();
     const me = getCurrentUser();
     if (!firestore || !me) throw new Error('로그인이 필요합니다.');
@@ -340,6 +353,7 @@
       authorEmail: me.email || '',
       authorTier: authorTier || 'free',
       isAdminAuthor: isAdminEmail(me.email),
+      isExcellentAuthor: Boolean(isExcellentAuthor),
       moderationStatus: moderationStatus || 'approved',
       moderationCategory: moderationCategory || '',
       moderationReason: moderationReason || '',

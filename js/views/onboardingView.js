@@ -192,9 +192,10 @@
           <div style="display:flex; align-items:center; gap:9px; min-width:0;">
             ${state.auth.provider === 'apple' ? window.ExamLog.LandingView.APPLE_SVG : window.ExamLog.LandingView.GOOGLE_G_SVG}
             <div style="min-width:0;">
-              <div style="font-size:12px; color:var(--text-muted); display:flex; align-items:center; gap:6px;">
+              <div style="font-size:12px; color:var(--text-muted); display:flex; align-items:center; gap:6px; flex-wrap:wrap;">
                 <span>연결된 ${state.auth.provider === 'apple' ? 'Apple' : 'Google'} 계정</span>
-                ${Store.isAdmin() ? '<span class="badge badge-indigo">🛡️ 최고 관리자</span>' : ''}
+                ${Store.isAdmin() ? '<span class="badge badge-admin">🛡️ 최고 관리자</span>' : ''}
+                ${Store.isExcellentMember() ? '<span class="badge badge-excellent">🏅 우수회원 (주 40h+)</span>' : ''}
               </div>
               <div style="font-size:13.5px; font-weight:700; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;">${escapeHtml(state.auth.email)}</div>
             </div>

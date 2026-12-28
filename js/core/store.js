@@ -528,6 +528,29 @@
   const FREE_CUSTOM_TRACK_LIMIT = 1;
   const MAX_SUB_SUBJECTS = 3;
   const MAX_SUB_CHAPTERS = 5;
+  const EXCELLENT_MEMBER_HOURS = 40;
+  const EXCELLENT_MEMBER_SEC = EXCELLENT_MEMBER_HOURS * 3600;
+
+  function getWeeklyExcellentProgress(weekStartKey) {
+    const TimerEngine = window.ExamLog.TimerEngine;
+    const seconds = (TimerEngine && typeof TimerEngine.getMyTotalWeeklySeconds === 'function')
+      ? TimerEngine.getMyTotalWeeklySeconds(weekStartKey)
+      : 0;
+    const pct = Math.min(100, Math.round((seconds / EXCELLENT_MEMBER_SEC) * 100));
+    const remainingSec = Math.max(0, EXCELLENT_MEMBER_SEC - seconds);
+    return {
+      seconds,
+      targetHours: EXCELLENT_MEMBER_HOURS,
+      targetSec: EXCELLENT_MEMBER_SEC,
+      remainingSec,
+      pct,
+      achieved: seconds >= EXCELLENT_MEMBER_SEC
+    };
+  }
+
+  function isExcellentMember(weekStartKey) {
+    return getWeeklyExcellentProgress(weekStartKey).achieved;
+  }
 
   function getSubjectHierarchy(subjectId) {
     if (!state.subjectHierarchy || typeof state.subjectHierarchy !== 'object') {
@@ -891,6 +914,7 @@
         authorEmail: (state.auth && state.auth.email) || '',
         authorTier: getTier(),
         isAdminAuthor: isAdmin(),
+        isExcellentAuthor: isExcellentMember(),
         category: category || 'free',
         content: content.trim(),
         studyBadge: studyBadge || '',
@@ -942,6 +966,7 @@
         authorEmail: (state.auth && state.auth.email) || '',
         authorTier: getTier(),
         isAdminAuthor: isAdmin(),
+        isExcellentAuthor: isExcellentMember(),
         moderationStatus: (moderationMeta && moderationMeta.moderationStatus) || 'approved',
         moderationCategory: (moderationMeta && moderationMeta.moderationCategory) || '',
         moderationReason: (moderationMeta && moderationMeta.moderationReason) || '',
@@ -997,6 +1022,9 @@
     canWriteCommunity,
     canCreateMoreCustomTracks,
     FREE_CUSTOM_TRACK_LIMIT,
+    EXCELLENT_MEMBER_HOURS,
+    getWeeklyExcellentProgress,
+    isExcellentMember,
     MAX_SUB_SUBJECTS,
     MAX_SUB_CHAPTERS,
     getSubjectHierarchy,

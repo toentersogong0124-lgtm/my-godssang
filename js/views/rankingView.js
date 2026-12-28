@@ -83,6 +83,7 @@
 
     const maxSeconds = top10[0] && top10[0].seconds > 0 ? top10[0].seconds : 1;
     const gapToTop10 = myRank > 10 ? Math.max(60, tenthSeconds - mySeconds) : 0;
+    const excellentInfo = Store.getWeeklyExcellentProgress(weekStartKey);
 
     container.innerHTML = `
       <div class="section-head">
@@ -98,6 +99,29 @@
             `).join('')}
           </div>
         ` : ''}
+      </div>
+
+      <!-- EXCELLENT MEMBER (40H/WEEK) CRITERIA & PROGRESS -->
+      <div class="excellent-banner" style="margin-bottom:16px;">
+        <div style="display:flex; align-items:center; justify-content:space-between; gap:10px; flex-wrap:wrap; width:100%;">
+          <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
+            <span class="badge badge-excellent">${excellentInfo.achieved ? '🏅 우수회원 달성!' : '🏅 우수회원 기준'}</span>
+            <span style="font-size:13px; font-weight:600; color:var(--text-primary);">
+              주간(월~일) 총 공부시간 <strong>40시간 이상</strong> 달성 시 <strong>우수회원</strong> 자동 부여
+            </span>
+          </div>
+          <span class="mono" style="font-size:12.5px; font-weight:700; color:${excellentInfo.achieved ? 'var(--success-text)' : 'var(--accent)'};">
+            ${DateUtils.formatHMFromSec(excellentInfo.seconds)} / 40시간 (${excellentInfo.pct}%)
+          </span>
+        </div>
+        <div class="mini-progress-track" style="width:100%; height:7px; margin-top:6px;">
+          <div class="mini-progress-fill ${excellentInfo.achieved ? 'done' : ''}" style="width:${excellentInfo.pct}%; background:${excellentInfo.achieved ? 'var(--success)' : 'linear-gradient(90deg, #f59e0b, #10b981)'};"></div>
+        </div>
+        <div style="font-size:11.5px; color:var(--text-muted); margin-top:4px;">
+          ${excellentInfo.achieved
+            ? '🎉 이번 주 40시간 이상을 달성해 커뮤니티·랭킹·프로필에 🏅 우수회원 배지가 표시됩니다!'
+            : `우수회원 달성까지 앞으로 ${DateUtils.formatHMFromSec(excellentInfo.remainingSec)} 남았습니다. (모든 과목 주간 누적 합산 기준)`}
+        </div>
       </div>
 
       <div class="ranking-controls">
@@ -160,6 +184,7 @@
                   ${entry.isMe && state.profile.avatarUrl ? `<span class="post-avatar" style="width:24px; height:24px; flex-shrink:0;"><img src="${escapeHtml(state.profile.avatarUrl)}" alt="내 프로필" /></span>` : ''}
                   <span class="rank-name">${escapeHtml(entry.nickname)}</span>
                   ${entry.isMe ? '<span class="badge badge-indigo">나</span>' : ''}
+                  ${((entry.isMe && excellentInfo.achieved) || (!entry.isMe && entry.seconds >= 40 * 3600)) ? '<span class="badge badge-excellent">🏅 우수회원</span>' : ''}
                 </div>
                 <div class="rank-bar-track">
                   <div class="rank-bar-fill" style="width:${barPct}%; background:${entry.isMe ? 'var(--accent-light)' : activeSubject.color};"></div>

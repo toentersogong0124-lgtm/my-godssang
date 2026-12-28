@@ -90,6 +90,28 @@
     return keys.reduce((sum, key) => sum + getSubjectSecondsOnDate(key, subjectId), 0);
   }
 
+  function getMyTotalWeeklySeconds(weekStartKey) {
+    const DateUtils = window.ExamLog.DateUtils;
+    const Store = window.ExamLog.Store;
+    const wKey = weekStartKey || DateUtils.getWeekStartKey(DateUtils.todayKey());
+    const keys = DateUtils.getWeekKeys(wKey);
+    const state = Store.getState();
+    const active = state.activeTimer;
+    let total = 0;
+
+    keys.forEach((dKey) => {
+      const rec = state.dailyRecords && state.dailyRecords[dKey];
+      const map = (rec && rec.subjectStudiedSec) || {};
+      Object.keys(map).forEach((subId) => {
+        total += map[subId] || 0;
+      });
+      if (active) {
+        total += getActiveElapsedForDate(dKey, active.subjectId);
+      }
+    });
+    return total;
+  }
+
   function commitActiveTimer(notify = false) {
     const Store = window.ExamLog.Store;
     const state = Store.getState();
@@ -266,6 +288,7 @@
     getActiveSessionElapsedSec,
     getSubjectSecondsOnDate,
     getTotalSecondsOnDate,
-    getWeeklySubjectSeconds
+    getWeeklySubjectSeconds,
+    getMyTotalWeeklySeconds
   };
 })();
