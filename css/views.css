@@ -219,24 +219,106 @@
   box-shadow: 0 4px 12px rgba(15, 23, 42, 0.22);
 }
 
-.landing-welcome-pill {
+.landing-member-card {
   width: 100%;
   max-width: 340px;
-  padding: 8px 14px;
-  border-radius: 12px;
-  background: rgba(255, 255, 255, 0.92);
+  padding: 12px 14px;
+  border-radius: 14px;
+  background: rgba(255, 255, 255, 0.94);
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
   border: 1px solid rgba(226, 232, 240, 0.95);
+  box-shadow: 0 10px 26px rgba(15, 23, 42, 0.16);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  text-align: left;
   color: #111318;
-  font-size: 12.5px;
-  font-weight: 600;
-  box-shadow: 0 8px 20px rgba(15, 23, 42, 0.14);
+}
+
+.landing-member-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.landing-member-info {
+  min-width: 0;
+  flex: 1;
+}
+
+.landing-member-nick {
+  font-size: 13px;
+  font-weight: 700;
+  color: #111318;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
-.landing-welcome-pill strong {
+.landing-member-nick strong {
   color: var(--accent);
+}
+
+.landing-member-email {
+  font-size: 11px;
+  color: #64748b;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  margin-top: 1px;
+}
+
+.landing-nick-toggle-btn {
+  padding: 5px 10px;
+  border-radius: 8px;
+  background: #f1f5f9;
+  border: 1px solid #cbd5e1;
+  color: #0f172a;
+  font-size: 11.5px;
+  font-weight: 700;
+  white-space: nowrap;
+  transition: background 0.14s, border-color 0.14s;
+}
+
+.landing-nick-toggle-btn:hover {
+  background: #e2e8f0;
+  border-color: #94a3b8;
+}
+
+.landing-nick-lock-badge {
+  padding: 4px 8px;
+  border-radius: 999px;
+  background: #f1f5f9;
+  border: 1px solid #e2e8f0;
+  color: #475569;
+  font-size: 10.5px;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.landing-nick-form {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding-top: 6px;
+  border-top: 1px dashed #e2e8f0;
+}
+
+.landing-nick-input-row {
+  display: flex;
+  gap: 6px;
+}
+
+.landing-nick-cooldown-note {
+  font-size: 11px;
+  line-height: 1.45;
+  color: #475569;
+}
+
+.landing-nick-cooldown-note strong {
+  color: #111318;
 }
 
 .landing-switch-account-btn {

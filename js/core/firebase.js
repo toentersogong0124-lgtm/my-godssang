@@ -30,6 +30,26 @@
     return '';
   }
 
+  function isReturningFirebaseUser(user) {
+    if (!user || !user.metadata) return false;
+    const created = user.metadata.creationTime ? Date.parse(user.metadata.creationTime) : 0;
+    const lastIn = user.metadata.lastSignInTime ? Date.parse(user.metadata.lastSignInTime) : 0;
+    return Boolean(created && lastIn && (lastIn - created) > 60 * 1000);
+  }
+
+  async function updateDisplayName(nickname) {
+    const u = getCurrentUser();
+    const clean = String(nickname || '').trim();
+    if (!u || !clean) return;
+    try {
+      if (u.displayName !== clean) {
+        await u.updateProfile({ displayName: clean });
+      }
+    } catch {
+      // ignore quietly
+    }
+  }
+
   function isAdminEmail(email) {
     const clean = String(email || '').trim().toLowerCase();
     return ADMIN_EMAILS.includes(clean);
@@ -138,7 +158,8 @@
           uid: user.uid,
           email: resolvedEmail,
           name: user.displayName || (resolvedEmail ? resolvedEmail.split('@')[0] : '갓생러'),
-          photoURL: user.photoURL || ''
+          photoURL: user.photoURL || '',
+          isReturningUser: isReturningFirebaseUser(user)
         }
       };
     } catch (err) {
@@ -181,7 +202,8 @@
           uid: user.uid,
           email: user.email || 'Apple 비공개 이메일',
           name: user.displayName || (user.email ? user.email.split('@')[0] : '갓생러'),
-          photoURL: user.photoURL || ''
+          photoURL: user.photoURL || '',
+          isReturningUser: isReturningFirebaseUser(user)
         }
       };
     } catch (err) {
@@ -235,7 +257,8 @@
           uid: user.uid,
           email: resolvedEmail || (provider === 'apple' ? 'Apple 비공개 이메일' : ''),
           name: user.displayName || (resolvedEmail ? resolvedEmail.split('@')[0] : '갓생러'),
-          photoURL: user.photoURL || ''
+          photoURL: user.photoURL || '',
+          isReturningUser: isReturningFirebaseUser(user)
         });
       } else {
         callback(null);
@@ -602,6 +625,7 @@
     signInWithApplePopup,
     resolveRedirectResult,
     signOut,
+    updateDisplayName,
     onAuthStateChanged,
     subscribeCommunity,
     addCommunityPost,

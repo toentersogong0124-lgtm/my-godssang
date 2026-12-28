@@ -13,10 +13,23 @@
   function saveKnownMember(user) {
     if (!user || !user.email) return;
     try {
+      const prev = getKnownMember() || {};
+      const Store = window.ExamLog.Store;
+      const snap = Store && typeof Store.getProfileSnapshot === 'function'
+        ? Store.getProfileSnapshot(user.uid || prev.uid, user.email)
+        : null;
+      const resolvedNick = (snap && snap.nickname)
+        || user.nickname
+        || (Store && Store.getState().profile && Store.getState().profile.onboarded ? Store.getState().profile.nickname : '')
+        || user.name
+        || prev.nickname
+        || '';
       localStorage.setItem(KNOWN_MEMBER_KEY, JSON.stringify({
-        provider: user.provider || 'google',
+        provider: user.provider || prev.provider || 'google',
+        uid: user.uid || prev.uid || '',
         email: user.email,
-        name: user.name || ''
+        name: user.name || prev.name || '',
+        nickname: resolvedNick
       }));
     } catch {
       // ignore storage errors
@@ -141,12 +154,18 @@
             uid: user.uid,
             email: user.email,
             name: user.name,
-            photoURL: user.photoURL
+            photoURL: user.photoURL,
+            isReturningUser: Boolean(user.isReturningUser)
           });
         } else {
           // Always re-notify listeners once Firebase currentUser is ready (syncs admin & cloud status)
           Store.save(true);
         }
+        const syncedNick = Store.getState().profile && Store.getState().profile.nickname;
+        if (syncedNick && Store.getState().profile.onboarded && Firebase.updateDisplayName) {
+          Firebase.updateDisplayName(syncedNick);
+        }
+        saveKnownMember({ ...user, nickname: syncedNick });
         startMembershipListener(user.uid);
         if (window.ExamLog.App && typeof window.ExamLog.App.checkPaymentReturn === 'function') {
           window.ExamLog.App.checkPaymentReturn();
@@ -181,14 +200,19 @@
       return { ok: false, error: `회원 자격이 박탈된 계정입니다. (${ban.reason || '운영 정책 위반'})` };
     }
 
-    saveKnownMember(res.user);
     window.ExamLog.Store.setAuthUser({
       provider: 'google',
       uid: res.user.uid,
       email: res.user.email,
       name: res.user.name,
-      photoURL: res.user.photoURL
+      photoURL: res.user.photoURL,
+      isReturningUser: Boolean(res.user.isReturningUser)
     });
+    const finalNick = window.ExamLog.Store.getState().profile.nickname;
+    if (finalNick && window.ExamLog.Store.getState().profile.onboarded && Firebase.updateDisplayName) {
+      Firebase.updateDisplayName(finalNick);
+    }
+    saveKnownMember({ ...res.user, nickname: finalNick });
     return { ok: true, user: res.user };
   }
 
@@ -208,14 +232,19 @@
       return { ok: false, error: `회원 자격이 박탈된 계정입니다. (${ban.reason || '운영 정책 위반'})` };
     }
 
-    saveKnownMember(res.user);
     window.ExamLog.Store.setAuthUser({
       provider: 'apple',
       uid: res.user.uid,
       email: res.user.email,
       name: res.user.name,
-      photoURL: res.user.photoURL
+      photoURL: res.user.photoURL,
+      isReturningUser: Boolean(res.user.isReturningUser)
     });
+    const finalNick = window.ExamLog.Store.getState().profile.nickname;
+    if (finalNick && window.ExamLog.Store.getState().profile.onboarded && Firebase.updateDisplayName) {
+      Firebase.updateDisplayName(finalNick);
+    }
+    saveKnownMember({ ...res.user, nickname: finalNick });
     return { ok: true, user: res.user };
   }
 
@@ -234,6 +263,7 @@
   window.ExamLog.Auth = {
     initAuthListener,
     isAuthChecking,
+    saveKnownMember,
     getKnownMember,
     signInWithGoogle,
     signInWithApple,

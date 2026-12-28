@@ -24,6 +24,7 @@
   let splashPhase = 'pending'; // 'pending' | 'showing' | 'done'
   let splashTimerId = null;
   let authMode = null; // 'login' | 'signup' (auto-detected on first signed-out render)
+  let showLoginNickEditor = false;
 
   function dismissSplash(overlay) {
     if (splashTimerId) {
@@ -126,6 +127,7 @@
 
     if (state.auth && state.auth.signedIn) {
       authMode = null;
+      showLoginNickEditor = false;
       if (splashPhase === 'pending') {
         renderReentrySplash(overlay, state);
       } else if (splashPhase === 'done') {
@@ -155,6 +157,16 @@
       authMode = (knownMember || prevAgreed) ? 'login' : 'signup';
     }
     const isLoginMode = authMode === 'login';
+    const Store = window.ExamLog.Store;
+    const knownSnap = knownMember && Store.getProfileSnapshot
+      ? Store.getProfileSnapshot(knownMember.uid, knownMember.email)
+      : null;
+    const knownNickname = (knownSnap && knownSnap.nickname)
+      || (knownMember && (knownMember.nickname || knownMember.name))
+      || '';
+    const nickCooldown = knownMember && Store.getNicknameChangeStatus
+      ? Store.getNicknameChangeStatus(knownMember.uid, knownMember.email)
+      : { canChange: true, remainingDays: 0, nextAllowedDateStr: '' };
 
     overlay.innerHTML = `
       <div class="landing-hero">
@@ -181,8 +193,53 @@
 
             ${isLoginMode ? `
               ${knownMember ? `
-                <div class="landing-welcome-pill">
-                  <span>다시 오셨군요! <strong>${escapeHtml(knownMember.email)}</strong></span>
+                <div class="landing-member-card">
+                  <div class="landing-member-head">
+                    <div class="landing-member-info">
+                      <div class="landing-member-nick">
+                        닉네임: <strong>${escapeHtml(knownNickname || '갓생러')}</strong>
+                      </div>
+                      <div class="landing-member-email">${escapeHtml(knownMember.email)}</div>
+                    </div>
+                    ${nickCooldown.canChange ? `
+                      <button type="button" class="landing-nick-toggle-btn" id="toggleLoginNickBtn">
+                        ${showLoginNickEditor ? '닫기' : '닉네임 변경'}
+                      </button>
+                    ` : `
+                      <span class="landing-nick-lock-badge" title="닉네임은 2개월(60일)에 1회만 변경 가능합니다">
+                        🔒 ${nickCooldown.remainingDays}일 뒤 변경 가능
+                      </span>
+                    `}
+                  </div>
+
+                  ${!nickCooldown.canChange ? `
+                    <div class="landing-nick-cooldown-note">
+                      닉네임은 2개월(60일)에 1회만 변경할 수 있습니다. (다음 변경 가능일: <strong>${escapeHtml(nickCooldown.nextAllowedDateStr)}</strong>)
+                    </div>
+                  ` : (showLoginNickEditor ? `
+                    <form id="loginNickChangeForm" class="landing-nick-form">
+                      <div class="landing-nick-input-row">
+                        <input
+                          type="text"
+                          class="input"
+                          id="loginNewNickInput"
+                          value="${escapeHtml(knownNickname)}"
+                          placeholder="새 닉네임 입력 (최대 16자)"
+                          maxlength="16"
+                          required
+                          style="padding:7px 10px; font-size:12.5px;"
+                        />
+                        <button type="submit" class="btn btn-primary btn-sm">변경</button>
+                      </div>
+                      <div class="landing-nick-cooldown-note">
+                        ※ 닉네임을 변경하면 향후 <strong>2개월(60일)</strong> 동안 다시 변경할 수 없으며, 로그인 후 로그아웃할 때까지 동일 닉네임으로 유지됩니다.
+                      </div>
+                    </form>
+                  ` : `
+                    <div class="landing-nick-cooldown-note">
+                      닉네임 변경은 로그인 화면에서 <strong>2개월에 1회</strong> 가능하며, 로그인 후에는 로그아웃할 때까지 동일 닉네임으로 유지됩니다.
+                    </div>
+                  `)}
                 </div>
               ` : ''}
 
@@ -384,6 +441,46 @@
     const switchAccBtn = overlay.querySelector('#switchGoogleAccountBtn');
     if (switchAccBtn) {
       switchAccBtn.addEventListener('click', () => handleSocialAuth('google', { forceSelectAccount: true }));
+    }
+
+    const toggleLoginNickBtn = overlay.querySelector('#toggleLoginNickBtn');
+    if (toggleLoginNickBtn) {
+      toggleLoginNickBtn.addEventListener('click', () => {
+        showLoginNickEditor = !showLoginNickEditor;
+        render();
+      });
+    }
+
+    const loginNickForm = overlay.querySelector('#loginNickChangeForm');
+    if (loginNickForm && knownMember) {
+      loginNickForm.addEventListener('submit', (e) => {
+        e.preventDefault();
+        const input = overlay.querySelector('#loginNewNickInput');
+        const nextNick = input ? input.value.trim() : '';
+        if (!nextNick) return;
+        if (nextNick === knownNickname) {
+          showLoginNickEditor = false;
+          render();
+          return;
+        }
+        const res = Store.changeNicknameFromLogin({
+          uid: knownMember.uid,
+          email: knownMember.email,
+          newNickname: nextNick
+        });
+        if (!res.ok) {
+          errEl.textContent = res.error;
+          errEl.style.display = 'block';
+          return;
+        }
+        if (Auth && typeof Auth.saveKnownMember === 'function') {
+          Auth.saveKnownMember({ ...knownMember, nickname: res.nickname });
+        }
+        showLoginNickEditor = false;
+        errEl.style.display = 'none';
+        render();
+        window.ExamLog.App.showToast(`닉네임이 '${res.nickname}'(으)로 변경되었습니다. (다음 변경 가능: ${res.nextAllowedDateStr})`);
+      });
     }
   }
 

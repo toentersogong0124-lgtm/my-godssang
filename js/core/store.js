@@ -4,7 +4,56 @@
   window.ExamLog = window.ExamLog || {};
 
   const STORAGE_KEY = 'exam_log_mvp_v1';
+  const PROFILE_MAP_KEY = 'my_godsaeng_profiles_by_uid_v1';
+  const NICKNAME_COOLDOWN_DAYS = 60;
+  const NICKNAME_COOLDOWN_MS = NICKNAME_COOLDOWN_DAYS * 24 * 60 * 60 * 1000;
   const listeners = new Set();
+
+  function loadProfileMap() {
+    try {
+      const raw = localStorage.getItem(PROFILE_MAP_KEY);
+      const parsed = raw ? JSON.parse(raw) : {};
+      return parsed && typeof parsed === 'object' ? parsed : {};
+    } catch {
+      return {};
+    }
+  }
+
+  function saveProfileMap(map) {
+    try {
+      localStorage.setItem(PROFILE_MAP_KEY, JSON.stringify(map));
+    } catch {
+      // ignore quota errors
+    }
+  }
+
+  function getProfileSnapshot(uid, email) {
+    const map = loadProfileMap();
+    const cleanUid = String(uid || '').trim();
+    const cleanEmail = String(email || '').trim().toLowerCase();
+    if (cleanUid && map[`uid:${cleanUid}`]) return map[`uid:${cleanUid}`];
+    if (cleanEmail && map[`email:${cleanEmail}`]) return map[`email:${cleanEmail}`];
+    return null;
+  }
+
+  function saveProfileSnapshot(uid, email, snap) {
+    const map = loadProfileMap();
+    const cleanUid = String(uid || '').trim();
+    const cleanEmail = String(email || '').trim().toLowerCase();
+    const payload = {
+      nickname: snap.nickname || '열공수험생',
+      nicknameUpdatedAt: typeof snap.nicknameUpdatedAt === 'number' ? snap.nicknameUpdatedAt : null,
+      trackId: snap.trackId || 'cpa',
+      activeExamStage: snap.activeExamStage || '1st',
+      avatarUrl: snap.avatarUrl || '',
+      onboarded: Boolean(snap.onboarded),
+      updatedAt: Date.now()
+    };
+    if (cleanUid) map[`uid:${cleanUid}`] = payload;
+    if (cleanEmail) map[`email:${cleanEmail}`] = payload;
+    saveProfileMap(map);
+    return payload;
+  }
 
   function createDefaultAllowedApps() {
     return [
@@ -56,8 +105,10 @@
       activeDdayId: 'dday_default',
       profile: {
         onboarded: false,
+        ownerUid: '',
         trackId: 'cpa',
         nickname: '열공수험생',
+        nicknameUpdatedAt: null,
         avatarUrl: '',
         theme: 'crimson', // 'crimson' | 'paper' (free) | 'dark' | 'midnight' (pro)
         customBadge: '',  // Pro decorative nickname badge
@@ -794,7 +845,86 @@
     save(true);
   }
 
-  function setAuthUser({ provider, uid, email, name, photoURL }) {
+  function formatDateDot(ts) {
+    const d = new Date(ts);
+    const y = d.getFullYear();
+    const m = String(d.getMonth() + 1).padStart(2, '0');
+    const day = String(d.getDate()).padStart(2, '0');
+    return `${y}.${m}.${day}`;
+  }
+
+  function saveProfileSnapshotForCurrentUser() {
+    const uid = (state.auth && state.auth.uid) || state.profile.ownerUid || '';
+    const email = (state.auth && state.auth.email) || '';
+    if (!uid && !email) return;
+    saveProfileSnapshot(uid, email, state.profile);
+  }
+
+  function getNicknameChangeStatus(uid, email) {
+    const snap = getProfileSnapshot(uid, email);
+    const updatedAt = (snap && typeof snap.nicknameUpdatedAt === 'number')
+      ? snap.nicknameUpdatedAt
+      : (typeof state.profile.nicknameUpdatedAt === 'number' ? state.profile.nicknameUpdatedAt : null);
+
+    if (!updatedAt) {
+      return {
+        canChange: true,
+        remainingDays: 0,
+        nextAllowedDateStr: '',
+        lastChangedAt: null
+      };
+    }
+
+    const nextAllowedAt = updatedAt + NICKNAME_COOLDOWN_MS;
+    const diffMs = nextAllowedAt - Date.now();
+    if (diffMs <= 0) {
+      return {
+        canChange: true,
+        remainingDays: 0,
+        nextAllowedDateStr: formatDateDot(nextAllowedAt),
+        lastChangedAt: updatedAt
+      };
+    }
+
+    const remainingDays = Math.max(1, Math.ceil(diffMs / (24 * 60 * 60 * 1000)));
+    return {
+      canChange: false,
+      remainingDays,
+      nextAllowedDateStr: formatDateDot(nextAllowedAt),
+      lastChangedAt: updatedAt
+    };
+  }
+
+  function changeNicknameFromLogin({ uid, email, newNickname }) {
+    const clean = String(newNickname || '').trim().slice(0, 16);
+    if (!clean) {
+      return { ok: false, error: '새 닉네임을 입력해 주세요.' };
+    }
+    const status = getNicknameChangeStatus(uid, email);
+    if (!status.canChange) {
+      return {
+        ok: false,
+        error: `닉네임은 2개월(60일)에 1회만 변경할 수 있습니다. (다음 변경 가능일: ${status.nextAllowedDateStr} · ${status.remainingDays}일 남음)`
+      };
+    }
+
+    const now = Date.now();
+    const prev = getProfileSnapshot(uid, email) || state.profile;
+    saveProfileSnapshot(uid, email, {
+      ...prev,
+      nickname: clean,
+      nicknameUpdatedAt: now,
+      onboarded: true
+    });
+
+    state.profile.nickname = clean;
+    state.profile.nicknameUpdatedAt = now;
+    if (uid) state.profile.ownerUid = uid;
+    save(false);
+    return { ok: true, nickname: clean, nextAllowedDateStr: formatDateDot(now + NICKNAME_COOLDOWN_MS) };
+  }
+
+  function setAuthUser({ provider, uid, email, name, photoURL, isReturningUser }) {
     state.auth = {
       signedIn: true,
       provider: provider || 'google',
@@ -804,16 +934,52 @@
       photoURL: photoURL || '',
       signedInAt: Date.now()
     };
-    if (name && (!state.profile.nickname || state.profile.nickname === '열공수험생')) {
-      state.profile.nickname = name;
+
+    const snap = getProfileSnapshot(uid, email);
+    if (snap && snap.onboarded) {
+      // Restore exact saved profile for this account -> skip onboarding & preserve locked nickname
+      state.profile.ownerUid = uid || state.profile.ownerUid;
+      state.profile.nickname = snap.nickname || state.profile.nickname || name || '열공수험생';
+      state.profile.nicknameUpdatedAt = typeof snap.nicknameUpdatedAt === 'number'
+        ? snap.nicknameUpdatedAt
+        : (state.profile.nicknameUpdatedAt || Date.now());
+      state.profile.trackId = snap.trackId || state.profile.trackId || 'cpa';
+      state.profile.activeExamStage = snap.activeExamStage || state.profile.activeExamStage || '1st';
+      if (snap.avatarUrl) state.profile.avatarUrl = snap.avatarUrl;
+      else if (photoURL && !state.profile.avatarUrl) state.profile.avatarUrl = photoURL;
+      state.profile.onboarded = true;
+      saveProfileSnapshot(uid, email, state.profile);
+    } else if (state.profile.onboarded && (!state.profile.ownerUid || state.profile.ownerUid === uid)) {
+      // Existing local onboarded profile belongs to this user -> bind & persist snapshot
+      state.profile.ownerUid = uid || '';
+      if (!state.profile.nicknameUpdatedAt) state.profile.nicknameUpdatedAt = Date.now();
+      if (photoURL && !state.profile.avatarUrl) state.profile.avatarUrl = photoURL;
+      saveProfileSnapshot(uid, email, state.profile);
+    } else if (isReturningUser) {
+      // Returning user logging in on a new browser/device -> restore Firebase displayName & skip onboarding
+      state.profile.ownerUid = uid || '';
+      state.profile.nickname = (name && name.trim()) || state.profile.nickname || '열공수험생';
+      if (!state.profile.nicknameUpdatedAt) state.profile.nicknameUpdatedAt = Date.now();
+      if (photoURL && !state.profile.avatarUrl) state.profile.avatarUrl = photoURL;
+      state.profile.onboarded = true;
+      saveProfileSnapshot(uid, email, state.profile);
+    } else {
+      // First-time signup -> pre-fill default name & let onboarding run once
+      state.profile.ownerUid = uid || '';
+      state.profile.onboarded = false;
+      if (name && (!state.profile.nickname || state.profile.nickname === '열공수험생')) {
+        state.profile.nickname = name;
+      }
+      if (photoURL && !state.profile.avatarUrl) {
+        state.profile.avatarUrl = photoURL;
+      }
     }
-    if (photoURL && !state.profile.avatarUrl) {
-      state.profile.avatarUrl = photoURL;
-    }
+
     save(true);
   }
 
   function clearAuthUser() {
+    saveProfileSnapshotForCurrentUser();
     state.auth = {
       signedIn: false,
       provider: null,
@@ -1020,6 +1186,11 @@
     setSubjectPlannedMin,
     setAuthUser,
     clearAuthUser,
+    NICKNAME_COOLDOWN_DAYS,
+    getProfileSnapshot,
+    saveProfileSnapshotForCurrentUser,
+    getNicknameChangeStatus,
+    changeNicknameFromLogin,
     isAdmin,
     canWriteCommunity,
     canCreateMoreCustomTracks,

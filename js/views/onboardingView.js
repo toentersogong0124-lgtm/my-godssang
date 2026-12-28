@@ -165,9 +165,24 @@
       const st = window.ExamLog.Store.getState();
       st.profile.trackId = selectedTrackId;
       st.profile.nickname = nick;
+      st.profile.nicknameUpdatedAt = Date.now();
+      st.profile.ownerUid = (st.auth && st.auth.uid) || '';
       st.profile.avatarUrl = draftAvatarUrl;
       st.profile.activeExamStage = Tracks.resolveStage(selectedTrackId, null);
       st.profile.onboarded = true;
+      window.ExamLog.Store.saveProfileSnapshotForCurrentUser();
+      if (window.ExamLog.Firebase && typeof window.ExamLog.Firebase.updateDisplayName === 'function') {
+        window.ExamLog.Firebase.updateDisplayName(nick);
+      }
+      if (window.ExamLog.Auth && typeof window.ExamLog.Auth.saveKnownMember === 'function' && st.auth && st.auth.email) {
+        window.ExamLog.Auth.saveKnownMember({
+          provider: st.auth.provider,
+          uid: st.auth.uid,
+          email: st.auth.email,
+          name: st.auth.name,
+          nickname: nick
+        });
+      }
       window.ExamLog.Store.save(true);
       overlay.classList.remove('open');
       window.ExamLog.App.showToast(`${Tracks.getTrack(selectedTrackId).name} 트랙으로 시작합니다.`);
@@ -185,6 +200,10 @@
     const manageStage = Tracks.resolveStage(currentTrack.id, state.profile.activeExamStage);
     const activeStageObj = stages.find((s) => s.id === manageStage);
     const subjects = Store.getSubjects(currentTrack.id, manageStage);
+
+    const nickStatus = Store.getNicknameChangeStatus
+      ? Store.getNicknameChangeStatus(state.auth && state.auth.uid, state.auth && state.auth.email)
+      : { canChange: false, remainingDays: 60, nextAllowedDateStr: '' };
 
     body.innerHTML = `
       ${state.auth && state.auth.signedIn ? `
@@ -225,9 +244,15 @@
       <div class="profile-setup-row">
         <div class="avatar-preview-lg" id="settingsAvatarPreview">${renderAvatarInner(state.profile.avatarUrl, state.profile.nickname)}</div>
         <div style="flex:1; min-width:200px; display:flex; flex-direction:column; gap:8px;">
-          <div style="display:flex; gap:8px;">
-            <input type="text" class="input" id="settingsNickInput" value="${escapeHtml(state.profile.nickname)}" placeholder="닉네임 입력" maxlength="16" />
-            <button type="button" class="btn btn-primary" id="saveNickBtn">저장</button>
+          <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
+            <strong style="font-size:15.5px; color:var(--text-primary);">${escapeHtml(state.profile.nickname)}</strong>
+            <span class="badge badge-slate">🔒 로그인 중 닉네임 고정</span>
+          </div>
+          <div style="font-size:11.5px; color:var(--text-secondary); line-height:1.45;">
+            한 번 로그인하면 로그아웃할 때까지 동일 닉네임으로 유지됩니다.<br />
+            ${nickStatus.canChange
+              ? '닉네임 변경은 <strong>로그아웃 후 로그인 화면에서 2개월에 1회</strong> 할 수 있습니다.'
+              : `닉네임 변경은 2개월(60일)에 1회 가능합니다. (다음 변경 가능일: <strong>${escapeHtml(nickStatus.nextAllowedDateStr)}</strong> · ${nickStatus.remainingDays}일 남음)`}
           </div>
           <div style="display:flex; gap:6px; flex-wrap:wrap;">
             <button type="button" class="btn btn-secondary btn-sm" id="settingsPickPhotoBtn">프로필 사진 변경</button>
@@ -407,15 +432,6 @@
       });
     }
 
-    body.querySelector('#saveNickBtn').addEventListener('click', () => {
-      const val = body.querySelector('#settingsNickInput').value.trim();
-      if (!val) return;
-      state.profile.nickname = val;
-      Store.save(true);
-      renderSettingsModal();
-      window.ExamLog.App.showToast('닉네임을 저장했습니다.');
-    });
-
     const settingsPhotoInput = body.querySelector('#settingsPhotoInput');
     body.querySelector('#settingsPickPhotoBtn').addEventListener('click', () => settingsPhotoInput.click());
     settingsPhotoInput.addEventListener('change', async (e) => {
@@ -423,6 +439,7 @@
       if (!file) return;
       try {
         state.profile.avatarUrl = await resizeAvatarFile(file);
+        Store.saveProfileSnapshotForCurrentUser();
         Store.save(true);
         renderSettingsModal();
         window.ExamLog.App.showToast('프로필 사진을 변경했습니다.');
@@ -436,6 +453,7 @@
     if (settingsClearPhotoBtn) {
       settingsClearPhotoBtn.addEventListener('click', () => {
         state.profile.avatarUrl = '';
+        Store.saveProfileSnapshotForCurrentUser();
         Store.save(true);
         renderSettingsModal();
         window.ExamLog.App.showToast('기본 이니셜 프로필로 변경했습니다.');
@@ -513,6 +531,7 @@
       }
       state.profile.trackId = nextTrack;
       state.profile.activeExamStage = Tracks.resolveStage(nextTrack, null);
+      Store.saveProfileSnapshotForCurrentUser();
       Store.save(true);
       renderSettingsModal();
       window.ExamLog.App.showToast(`${targetObj.name} 트랙으로 변경되었습니다.`);
@@ -524,6 +543,7 @@
         const btn = e.target.closest('[data-stage]');
         if (!btn) return;
         state.profile.activeExamStage = btn.dataset.stage;
+        Store.saveProfileSnapshotForCurrentUser();
         Store.save(true);
         renderSettingsModal();
       });
