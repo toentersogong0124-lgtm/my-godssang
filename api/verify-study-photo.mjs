@@ -47,11 +47,17 @@ function parseAiJson(rawText) {
 
 async function verifyViaGeminiApi({ mimeType, base64Data, apiKey }) {
   const model = process.env.GEMINI_VISION_MODEL || 'gemini-2.5-flash-lite';
-  const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(apiKey)}`;
+  const isVertexExpress = apiKey.startsWith('AQ.');
+  const endpoint = isVertexExpress
+    ? `https://aiplatform.googleapis.com/v1/publishers/google/models/${encodeURIComponent(model)}:generateContent`
+    : `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`;
 
   const res = await fetch(endpoint, {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
+    headers: {
+      'Content-Type': 'application/json',
+      'x-goog-api-key': apiKey
+    },
     body: JSON.stringify({
       contents: [
         {
@@ -80,7 +86,11 @@ async function verifyViaGeminiApi({ mimeType, base64Data, apiKey }) {
 
   const data = await res.json();
   const text = data?.candidates?.[0]?.content?.parts?.[0]?.text || '';
-  return { result: parseAiJson(text), provider: 'gemini_direct', model };
+  return {
+    result: parseAiJson(text),
+    provider: isVertexExpress ? 'vertex_express' : 'gemini_direct',
+    model
+  };
 }
 
 async function verifyViaVercelAiGateway({ imageDataUrl, token }) {
