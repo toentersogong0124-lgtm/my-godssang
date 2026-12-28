@@ -522,8 +522,13 @@
 
     const planBtn = document.getElementById('headerPlanBtn');
     if (planBtn) {
-      planBtn.className = `plan-pill tier-${tier}`;
-      planBtn.textContent = tier === 'lifetime' ? '👑 평생 패스' : (tier === 'annual' ? '연간 패스' : '무료 · 업그레이드');
+      if (Store.isAdmin()) {
+        planBtn.className = 'plan-pill tier-annual';
+        planBtn.textContent = '🛡️ 관리자';
+      } else {
+        planBtn.className = `plan-pill tier-${tier}`;
+        planBtn.textContent = tier === 'lifetime' ? '👑 평생 패스' : (tier === 'annual' ? '연간 패스' : '무료 · 업그레이드');
+      }
     }
 
     const activeDday = Store.getActiveDday();

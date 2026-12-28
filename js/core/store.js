@@ -82,7 +82,8 @@
       monthlyMemos: {}, // { 'YYYY-MM-DD': string }
       community: {
         postsByTrack: window.ExamLog.MockCommunity.buildSeedPosts()
-      }
+      },
+      adminBans: [] // local fallback list of revoked/banned users
     };
   }
 
@@ -126,7 +127,8 @@
       monthlyMemos: raw.monthlyMemos || {},
       community: {
         postsByTrack: mergedPostsByTrack
-      }
+      },
+      adminBans: Array.isArray(raw.adminBans) ? raw.adminBans : []
     };
 
     // Migrate old split transfer track IDs cleanly to unified 'transfer' track
@@ -425,17 +427,51 @@
     rec.subjectStudiedSec[subjectId] = (rec.subjectStudiedSec[subjectId] || 0) + secs;
   }
 
+  function isAdmin() {
+    const email = (state.auth && state.auth.email) || '';
+    if (window.ExamLog.Firebase && typeof window.ExamLog.Firebase.isAdminEmail === 'function') {
+      return window.ExamLog.Firebase.isAdminEmail(email);
+    }
+    return String(email).trim().toLowerCase() === 'toentersogong0124@gmail.com';
+  }
+
   function getTier() {
     return (state.membership && state.membership.tier) || 'free';
   }
 
   function isPro() {
+    if (isAdmin()) return true;
     const t = getTier();
     return t === 'annual' || t === 'lifetime';
   }
 
   function isLifetime() {
     return getTier() === 'lifetime';
+  }
+
+  function addLocalBan({ id, uid, email, nickname, reason }) {
+    if (!Array.isArray(state.adminBans)) state.adminBans = [];
+    const banId = id || uid || `ban_${Date.now()}`;
+    state.adminBans = state.adminBans.filter((b) => b.id !== banId);
+    state.adminBans.unshift({
+      id: banId,
+      uid: uid || '',
+      email: email || '',
+      nickname: nickname || '회원',
+      reason: reason || '운영 정책 위반',
+      bannedAt: Date.now()
+    });
+    save(true);
+  }
+
+  function removeLocalBan(banId) {
+    if (!Array.isArray(state.adminBans)) return;
+    state.adminBans = state.adminBans.filter((b) => b.id !== banId);
+    save(true);
+  }
+
+  function getLocalBans() {
+    return Array.isArray(state.adminBans) ? state.adminBans : [];
   }
 
   function setMembershipTier(tier) {
@@ -668,10 +704,14 @@
     setSubjectPlannedMin,
     setAuthUser,
     clearAuthUser,
+    isAdmin,
     getTier,
     isPro,
     isLifetime,
     setMembershipTier,
+    addLocalBan,
+    removeLocalBan,
+    getLocalBans,
     getActiveDday,
     addDday,
     selectDday,

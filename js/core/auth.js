@@ -3,14 +3,52 @@
 
   window.ExamLog = window.ExamLog || {};
 
+  let currentBanInfo = null;
+
+  function renderBannedScreen(banInfo) {
+    const overlay = document.getElementById('bannedOverlay');
+    if (!overlay) return;
+    if (!banInfo) {
+      overlay.classList.remove('open');
+      return;
+    }
+    const { escapeHtml } = window.ExamLog.DateUtils;
+    overlay.innerHTML = `
+      <div class="onboarding-box" style="max-width:460px; text-align:center; gap:16px;">
+        <div style="font-size:36px;">⛔</div>
+        <h1 style="font-size:20px; font-weight:800;">회원 자격이 정지(박탈)된 계정입니다</h1>
+        <p style="font-size:13.5px; color:var(--text-secondary); line-height:1.6;">
+          관리자에 의해 서비스 이용 권한이 제한되었습니다.<br />
+          <strong style="color:var(--danger-text);">사유: ${escapeHtml(banInfo.reason || '운영 정책 위반')}</strong>
+        </p>
+        <button type="button" class="btn btn-primary" id="bannedSignOutBtn">로그아웃하고 첫 화면으로</button>
+      </div>
+    `;
+    overlay.classList.add('open');
+    overlay.querySelector('#bannedSignOutBtn').addEventListener('click', async () => {
+      currentBanInfo = null;
+      overlay.classList.remove('open');
+      await signOut();
+    });
+  }
+
   function initAuthListener() {
     const Firebase = window.ExamLog.Firebase;
     const Store = window.ExamLog.Store;
     if (!Firebase || !Firebase.isReady()) return;
 
-    Firebase.onAuthStateChanged((user) => {
+    Firebase.onAuthStateChanged(async (user) => {
       const state = Store.getState();
       if (user) {
+        const ban = await Firebase.checkUserBanStatus(user.uid, user.email);
+        if (ban) {
+          currentBanInfo = ban;
+          renderBannedScreen(ban);
+          return;
+        }
+        currentBanInfo = null;
+        renderBannedScreen(null);
+
         if (!state.auth.signedIn || state.auth.uid !== user.uid || state.auth.email !== user.email) {
           Store.setAuthUser({
             provider: user.provider || 'google',
@@ -21,7 +59,8 @@
           });
         }
       } else if (state.auth && state.auth.signedIn && state.auth.uid) {
-        // Signed out from Firebase session
+        currentBanInfo = null;
+        renderBannedScreen(null);
         Store.clearAuthUser();
       }
     });
@@ -35,6 +74,13 @@
 
     const res = await Firebase.signInWithGooglePopup();
     if (!res.ok) return res;
+
+    const ban = await Firebase.checkUserBanStatus(res.user.uid, res.user.email);
+    if (ban) {
+      currentBanInfo = ban;
+      renderBannedScreen(ban);
+      return { ok: false, error: `회원 자격이 박탈된 계정입니다. (${ban.reason || '운영 정책 위반'})` };
+    }
 
     window.ExamLog.Store.setAuthUser({
       provider: 'google',
@@ -54,6 +100,13 @@
 
     const res = await Firebase.signInWithApplePopup();
     if (!res.ok) return res;
+
+    const ban = await Firebase.checkUserBanStatus(res.user.uid, res.user.email);
+    if (ban) {
+      currentBanInfo = ban;
+      renderBannedScreen(ban);
+      return { ok: false, error: `회원 자격이 박탈된 계정입니다. (${ban.reason || '운영 정책 위반'})` };
+    }
 
     window.ExamLog.Store.setAuthUser({
       provider: 'apple',

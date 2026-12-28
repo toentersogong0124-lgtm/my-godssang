@@ -73,6 +73,7 @@
     const { escapeHtml } = DateUtils;
 
     const state = Store.getState();
+    const isAdmin = Store.isAdmin();
     const isPro = Store.isPro();
     const isLifetime = Store.isLifetime();
     if (!viewingTrackId || lastProfileTrackId !== state.profile.trackId) {
@@ -105,9 +106,12 @@
           <h1 class="section-title">${escapeHtml(track.name)} 커뮤니티</h1>
           <p class="section-subtitle">같은 목표를 준비하는 사람들과 공부 인증, 질문, 수험 정보를 실시간으로 나눠보세요.</p>
         </div>
-        <span class="badge ${isCloudLive ? 'badge-emerald' : 'badge-slate'}">
-          ${isCloudLive ? '● 실시간 DB 연동' : '로컬 라운지'}
-        </span>
+        <div style="display:flex; align-items:center; gap:6px; flex-wrap:wrap;">
+          ${isAdmin ? '<span class="badge badge-indigo">🛡️ 관리자 권한 활성</span>' : ''}
+          <span class="badge ${isCloudLive ? 'badge-emerald' : 'badge-slate'}">
+            ${isCloudLive ? '● 실시간 DB 연동' : '로컬 라운지'}
+          </span>
+        </div>
       </div>
 
       <div class="community-layout">
@@ -128,7 +132,7 @@
               <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
                 <span class="post-avatar">${state.profile.avatarUrl ? `<img src="${escapeHtml(state.profile.avatarUrl)}" alt="내 프로필" />` : escapeHtml((state.profile.nickname || '나').slice(0, 1))}</span>
                 <strong style="font-size:13.5px;">${escapeHtml(state.profile.nickname || '열공수험생')}</strong>
-                ${isLifetime ? '<span class="badge badge-gold">👑 평생 회원</span>' : '<span class="badge badge-indigo">연간 패스</span>'}
+                ${isAdmin ? '<span class="badge badge-indigo">🛡️ 관리자</span>' : (isLifetime ? '<span class="badge badge-gold">👑 평생 회원</span>' : '<span class="badge badge-indigo">연간 패스</span>')}
                 <span style="font-size:12px; color:var(--text-muted);">· ${escapeHtml(track.name)} 라운지</span>
               </div>
 
@@ -196,13 +200,15 @@
                   <div class="post-author-row">
                     <span class="post-avatar">${post.authorPhoto ? `<img src="${escapeHtml(post.authorPhoto)}" alt="프로필" />` : escapeHtml((post.author || '?').slice(0, 1))}</span>
                     <span class="post-author">${escapeHtml(post.author)}</span>
+                    ${post.isAdminAuthor ? '<span class="badge badge-indigo">🛡️ 관리자</span>' : ''}
                     ${post.authorTier === 'lifetime' ? '<span class="badge badge-gold">👑 평생 회원</span>' : ''}
                     <span class="badge ${catMeta.badgeClass}">${catMeta.label}</span>
                     ${post.studyBadge ? `<span class="badge badge-emerald mono">⏱ ${escapeHtml(post.studyBadge)}</span>` : ''}
                   </div>
-                  <div style="display:flex; align-items:center; gap:8px;">
+                  <div style="display:flex; align-items:center; gap:6px; flex-wrap:wrap;">
                     <span class="post-time">${DateUtils.formatRelativeTime(post.createdAt)}</span>
-                    ${post.isMine ? `<button type="button" class="btn btn-secondary btn-sm" data-del-post="${post.id}" data-is-seed="${isSeedPost ? '1' : '0'}" style="padding:2px 8px; color:var(--danger-text);">삭제</button>` : ''}
+                    ${isAdmin && !post.isMine ? `<button type="button" class="btn btn-danger btn-sm" data-ban-user-uid="${escapeHtml(post.authorUid || '')}" data-ban-user-email="${escapeHtml(post.authorEmail || '')}" data-ban-user-name="${escapeHtml(post.author || '')}" style="padding:2px 8px; font-size:11.5px;">자격 박탈</button>` : ''}
+                    ${(post.isMine || isAdmin) ? `<button type="button" class="btn btn-secondary btn-sm" data-del-post="${post.id}" data-is-seed="${isSeedPost ? '1' : '0'}" style="padding:2px 8px; color:var(--danger-text);">${!post.isMine && isAdmin ? '관리자 삭제' : '삭제'}</button>` : ''}
                   </div>
                 </div>
 
@@ -225,12 +231,14 @@
                       <div class="comment-item">
                         <div>
                           <span class="comment-author">${escapeHtml(c.author)}</span>
+                          ${c.isAdminAuthor ? '<span class="badge badge-indigo" style="margin-right:5px; font-size:10px;">🛡️ 관리자</span>' : ''}
                           ${c.authorTier === 'lifetime' ? '<span class="badge badge-gold" style="margin-right:5px; font-size:10px;">👑 평생</span>' : ''}
                           <span class="comment-text">${escapeHtml(c.text)}</span>
                         </div>
-                        <div style="display:flex; align-items:center; gap:6px; flex-shrink:0;">
+                        <div style="display:flex; align-items:center; gap:5px; flex-shrink:0;">
                           <span class="post-time">${DateUtils.formatRelativeTime(c.createdAt)}</span>
-                          ${c.isMine ? `<button type="button" class="post-act-btn" data-del-comment="${c.id}" data-parent-post="${post.id}" data-is-seed="${isSeedPost ? '1' : '0'}" style="padding:1px 6px; color:var(--danger-text);">×</button>` : ''}
+                          ${isAdmin && !c.isMine ? `<button type="button" class="post-act-btn" data-ban-user-uid="${escapeHtml(c.authorUid || '')}" data-ban-user-email="${escapeHtml(c.authorEmail || '')}" data-ban-user-name="${escapeHtml(c.author || '')}" style="padding:1px 6px; font-size:11px; color:var(--danger-text);" title="회원 자격 박탈">박탈</button>` : ''}
+                          ${(c.isMine || isAdmin) ? `<button type="button" class="post-act-btn" data-del-comment="${c.id}" data-parent-post="${post.id}" data-is-seed="${isSeedPost ? '1' : '0'}" style="padding:1px 6px; color:var(--danger-text);" title="댓글 삭제">×</button>` : ''}
                         </div>
                       </div>
                     `).join('')}
@@ -364,16 +372,43 @@
         return;
       }
 
+      const banBtn = e.target.closest('[data-ban-user-name]');
+      if (banBtn && isAdmin) {
+        const targetUid = banBtn.dataset.banUserUid;
+        const targetEmail = banBtn.dataset.banUserEmail;
+        const targetName = banBtn.dataset.banUserName;
+        const reason = prompt(`'${targetName}' 회원의 자격을 박탈(차단)할까요?\n사유를 입력하세요:`, '운영 정책 위반 (부적절한 게시글/댓글)');
+        if (reason === null) return;
+        try {
+          let docId = targetUid || `name_${targetName}`;
+          if (Firebase && Firebase.isCurrentUserAdmin()) {
+            docId = await Firebase.banUser({
+              uid: targetUid,
+              email: targetEmail,
+              nickname: targetName,
+              reason
+            });
+          }
+          Store.addLocalBan({ id: docId, uid: targetUid, email: targetEmail, nickname: targetName, reason });
+          window.ExamLog.App.showToast(`'${targetName}' 회원의 자격을 박탈했습니다.`);
+        } catch (err) {
+          window.ExamLog.App.showToast(`차단 처리 실패: ${err.message || 'Firestore 규칙을 확인해 주세요.'}`);
+        }
+        return;
+      }
+
       const delPostBtn = e.target.closest('[data-del-post]');
       if (delPostBtn) {
-        if (!confirm('작성한 글을 삭제할까요?')) return;
+        if (!confirm('이 글을 삭제할까요?')) return;
         const pid = delPostBtn.dataset.delPost;
         const isSeed = delPostBtn.dataset.isSeed === '1';
         if (isCloudLive && !isSeed && Firebase) {
           try {
             await Firebase.deleteCommunityPost(pid);
             window.ExamLog.App.showToast('글을 삭제했습니다.');
-          } catch {}
+          } catch {
+            window.ExamLog.App.showToast('삭제 권한 오류: Firestore 규칙을 업데이트해 주세요.');
+          }
         } else {
           Store.CommunityAPI.deletePost(viewingTrackId, pid);
           window.ExamLog.App.showToast('글을 삭제했습니다.');
@@ -383,13 +418,20 @@
 
       const delCmtBtn = e.target.closest('[data-del-comment]');
       if (delCmtBtn) {
+        if (!confirm('이 댓글을 삭제할까요?')) return;
         const pid = delCmtBtn.dataset.parentPost;
         const cid = delCmtBtn.dataset.delComment;
         const isSeed = delCmtBtn.dataset.isSeed === '1';
         if (isCloudLive && !isSeed && Firebase) {
-          try { await Firebase.deleteCommunityComment(pid, cid); } catch {}
+          try {
+            await Firebase.deleteCommunityComment(pid, cid);
+            window.ExamLog.App.showToast('댓글을 삭제했습니다.');
+          } catch {
+            window.ExamLog.App.showToast('댓글 삭제 실패: Firestore 규칙을 확인해 주세요.');
+          }
         } else {
           Store.CommunityAPI.deleteComment(viewingTrackId, pid, cid);
+          window.ExamLog.App.showToast('댓글을 삭제했습니다.');
         }
       }
     });

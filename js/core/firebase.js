@@ -13,10 +13,22 @@
     measurementId: 'G-3HG3XPQGG6'
   };
 
+  const ADMIN_EMAILS = ['toentersogong0124@gmail.com'];
+
   let app = null;
   let auth = null;
   let db = null;
   let initialized = false;
+
+  function isAdminEmail(email) {
+    const clean = String(email || '').trim().toLowerCase();
+    return ADMIN_EMAILS.includes(clean);
+  }
+
+  function isCurrentUserAdmin() {
+    const u = getCurrentUser();
+    return Boolean(u && isAdminEmail(u.email));
+  }
 
   function init() {
     if (initialized) return true;
@@ -188,7 +200,9 @@
               author: data.author || '수험생',
               authorPhoto: data.authorPhoto || '',
               authorUid: data.authorUid || '',
+              authorEmail: data.authorEmail || '',
               authorTier: data.authorTier || 'free',
+              isAdminAuthor: Boolean(data.isAdminAuthor || isAdminEmail(data.authorEmail)),
               category: data.category || 'free',
               content: data.content || '',
               studyBadge: data.studyBadge || '',
@@ -219,7 +233,9 @@
       author: author || me.displayName || '수험생',
       authorPhoto: authorPhoto || '',
       authorUid: me.uid,
+      authorEmail: me.email || '',
       authorTier: authorTier || 'free',
+      isAdminAuthor: isAdminEmail(me.email),
       category: category || 'free',
       content: content.trim(),
       studyBadge: studyBadge || '',
@@ -265,7 +281,9 @@
       author: author || me.displayName || '수험생',
       authorPhoto: authorPhoto || '',
       authorUid: me.uid,
+      authorEmail: me.email || '',
       authorTier: authorTier || 'free',
+      isAdminAuthor: isAdminEmail(me.email),
       text: text.trim(),
       createdAt: Date.now()
     };
@@ -285,16 +303,79 @@
     const me = getCurrentUser();
     if (!firestore || !me) return;
 
+    const admin = isAdminEmail(me.email);
     const ref = firestore.collection('community_posts').doc(postId);
     await firestore.runTransaction(async (tx) => {
       const snap = await tx.get(ref);
       if (!snap.exists) return;
       const data = snap.data() || {};
       const comments = (Array.isArray(data.comments) ? data.comments : []).filter(
-        (c) => !(c.id === commentId && c.authorUid === me.uid)
+        (c) => !(c.id === commentId && (admin || c.authorUid === me.uid))
       );
       tx.update(ref, { comments });
     });
+  }
+
+  // ================= FIRESTORE: ADMIN BAN / MEMBERSHIP REVOCATION =================
+  async function banUser({ uid, email, nickname, reason }) {
+    const firestore = getDb();
+    const me = getCurrentUser();
+    if (!firestore || !me || !isAdminEmail(me.email)) {
+      throw new Error('관리자 권한이 필요합니다.');
+    }
+    const docId = (uid && String(uid).trim()) || `name_${String(nickname || email || Date.now()).trim()}`;
+    await firestore.collection('banned_users').doc(docId).set({
+      id: docId,
+      uid: uid || '',
+      email: email || '',
+      nickname: nickname || '회원',
+      reason: String(reason || '').trim() || '운영 정책 위반으로 회원 자격이 박탈되었습니다.',
+      bannedBy: me.email || '',
+      bannedAt: Date.now()
+    });
+    return docId;
+  }
+
+  async function unbanUser(docId) {
+    const firestore = getDb();
+    const me = getCurrentUser();
+    if (!firestore || !me || !isAdminEmail(me.email)) {
+      throw new Error('관리자 권한이 필요합니다.');
+    }
+    await firestore.collection('banned_users').doc(docId).delete();
+  }
+
+  async function checkUserBanStatus(uid, email) {
+    const firestore = getDb();
+    if (!firestore) return null;
+    if (isAdminEmail(email)) return null;
+    try {
+      if (uid) {
+        const snap = await firestore.collection('banned_users').doc(uid).get();
+        if (snap.exists) return snap.data();
+      }
+      if (email) {
+        const qSnap = await firestore.collection('banned_users').where('email', '==', email).limit(1).get();
+        if (!qSnap.empty) return qSnap.docs[0].data();
+      }
+      return null;
+    } catch {
+      return null;
+    }
+  }
+
+  async function fetchBannedUsers() {
+    const firestore = getDb();
+    if (!firestore) return null;
+    try {
+      const snap = await firestore.collection('banned_users').get();
+      const rows = [];
+      snap.forEach((doc) => rows.push({ id: doc.id, ...(doc.data() || {}) }));
+      rows.sort((a, b) => (b.bannedAt || 0) - (a.bannedAt || 0));
+      return rows;
+    } catch {
+      return null;
+    }
   }
 
   // ================= FIRESTORE: REAL WEEKLY RANKING =================
@@ -350,8 +431,11 @@
   }
 
   window.ExamLog.Firebase = {
+    ADMIN_EMAILS,
     init,
     isReady,
+    isAdminEmail,
+    isCurrentUserAdmin,
     getCurrentUser,
     signInWithGooglePopup,
     signInWithApplePopup,
@@ -363,6 +447,10 @@
     toggleCommunityLike,
     addCommunityComment,
     deleteCommunityComment,
+    banUser,
+    unbanUser,
+    checkUserBanStatus,
+    fetchBannedUsers,
     syncWeeklyScore,
     fetchWeeklyScores
   };

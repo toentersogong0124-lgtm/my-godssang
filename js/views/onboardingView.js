@@ -188,11 +188,32 @@
           <div style="display:flex; align-items:center; gap:9px; min-width:0;">
             ${state.auth.provider === 'apple' ? window.ExamLog.LandingView.APPLE_SVG : window.ExamLog.LandingView.GOOGLE_G_SVG}
             <div style="min-width:0;">
-              <div style="font-size:12px; color:var(--text-muted);">연결된 ${state.auth.provider === 'apple' ? 'Apple' : 'Google'} 계정</div>
+              <div style="font-size:12px; color:var(--text-muted); display:flex; align-items:center; gap:6px;">
+                <span>연결된 ${state.auth.provider === 'apple' ? 'Apple' : 'Google'} 계정</span>
+                ${Store.isAdmin() ? '<span class="badge badge-indigo">🛡️ 최고 관리자</span>' : ''}
+              </div>
               <div style="font-size:13.5px; font-weight:700; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;">${escapeHtml(state.auth.email)}</div>
             </div>
           </div>
           <button type="button" class="btn btn-secondary btn-sm" id="settingsSignOutBtn">로그아웃 · 첫 화면</button>
+        </div>
+      ` : ''}
+
+      ${Store.isAdmin() ? `
+        <div class="field-group" style="padding:14px; border-radius:var(--radius-md); background:var(--accent-soft); border:1px solid var(--accent-border);">
+          <div style="display:flex; align-items:center; justify-content:space-between; gap:8px; flex-wrap:wrap;">
+            <label class="field-label" style="margin:0; color:var(--accent);">🛡️ 관리자 패널 — 회원 자격 박탈(차단) 관리</label>
+            <button type="button" class="btn btn-secondary btn-sm" id="refreshBansBtn">목록 새로고침</button>
+          </div>
+          <p style="font-size:12px; color:var(--text-secondary);">
+            커뮤니티에서 모든 게시글·댓글을 삭제하거나 작성자 자격을 박탈할 수 있으며, 아래에서 차단 회원을 직접 추가·복구할 수 있습니다.
+          </p>
+          <form id="manualBanForm" style="display:grid; grid-template-columns:1fr 1fr auto; gap:6px;">
+            <input type="email" class="input" id="manualBanEmail" placeholder="차단할 이메일 (예: bad@gmail.com)" required style="font-size:12.5px; padding:7px 9px;" />
+            <input type="text" class="input" id="manualBanReason" placeholder="사유 (예: 도배/욕설)" style="font-size:12.5px; padding:7px 9px;" />
+            <button type="submit" class="btn btn-danger btn-sm">자격 박탈</button>
+          </form>
+          <div id="adminBannedListMount" class="subject-manage-list" style="margin-top:4px;"></div>
         </div>
       ` : ''}
 
@@ -276,6 +297,82 @@
     `;
 
     // Bind settings events
+    if (Store.isAdmin()) {
+      const mount = body.querySelector('#adminBannedListMount');
+      const loadBannedList = async () => {
+        if (!mount) return;
+        mount.innerHTML = '<div style="font-size:12px; color:var(--text-muted); padding:6px;">불러오는 중...</div>';
+        let rows = null;
+        if (window.ExamLog.Firebase && window.ExamLog.Firebase.isReady()) {
+          rows = await window.ExamLog.Firebase.fetchBannedUsers();
+        }
+        const list = Array.isArray(rows) ? rows : Store.getLocalBans();
+        if (list.length === 0) {
+          mount.innerHTML = '<div style="font-size:12px; color:var(--text-muted); padding:6px;">현재 자격 박탈된 회원이 없습니다.</div>';
+          return;
+        }
+        mount.innerHTML = list.map((b) => `
+          <div class="subject-manage-row" style="background:var(--bg-surface);">
+            <div style="min-width:0;">
+              <div style="font-size:12.5px; font-weight:700;">${escapeHtml(b.nickname || b.email || b.id)} ${b.email ? `<span style="font-weight:500; color:var(--text-muted);">(${escapeHtml(b.email)})</span>` : ''}</div>
+              <div style="font-size:11.5px; color:var(--danger-text);">사유: ${escapeHtml(b.reason || '운영 정책 위반')}</div>
+            </div>
+            <button type="button" class="btn btn-secondary btn-sm" data-unban-id="${escapeHtml(b.id)}">자격 복구</button>
+          </div>
+        `).join('');
+      };
+
+      loadBannedList();
+
+      const refreshBtn = body.querySelector('#refreshBansBtn');
+      if (refreshBtn) refreshBtn.addEventListener('click', loadBannedList);
+
+      const manualBanForm = body.querySelector('#manualBanForm');
+      if (manualBanForm) {
+        manualBanForm.addEventListener('submit', async (e) => {
+          e.preventDefault();
+          const email = body.querySelector('#manualBanEmail').value.trim().toLowerCase();
+          const reason = body.querySelector('#manualBanReason').value.trim() || '운영 정책 위반';
+          if (!email) return;
+          if (window.ExamLog.Firebase && window.ExamLog.Firebase.isAdminEmail(email)) {
+            window.ExamLog.App.showToast('관리자 계정은 차단할 수 없습니다.');
+            return;
+          }
+          try {
+            let docId = `email_${email}`;
+            if (window.ExamLog.Firebase && window.ExamLog.Firebase.isCurrentUserAdmin()) {
+              docId = await window.ExamLog.Firebase.banUser({ uid: '', email, nickname: email.split('@')[0], reason });
+            }
+            Store.addLocalBan({ id: docId, uid: '', email, nickname: email.split('@')[0], reason });
+            body.querySelector('#manualBanEmail').value = '';
+            body.querySelector('#manualBanReason').value = '';
+            loadBannedList();
+            window.ExamLog.App.showToast(`${email} 회원 자격을 박탈했습니다.`);
+          } catch (err) {
+            window.ExamLog.App.showToast(`차단 실패: ${err.message || 'Firestore 규칙을 확인해 주세요.'}`);
+          }
+        });
+      }
+
+      if (mount) {
+        mount.addEventListener('click', async (e) => {
+          const btn = e.target.closest('[data-unban-id]');
+          if (!btn) return;
+          const id = btn.dataset.unbanId;
+          try {
+            if (window.ExamLog.Firebase && window.ExamLog.Firebase.isCurrentUserAdmin()) {
+              await window.ExamLog.Firebase.unbanUser(id);
+            }
+            Store.removeLocalBan(id);
+            loadBannedList();
+            window.ExamLog.App.showToast('회원 자격을 복구(차단 해제)했습니다.');
+          } catch (err) {
+            window.ExamLog.App.showToast(`복구 실패: ${err.message}`);
+          }
+        });
+      }
+    }
+
     const signOutBtn = body.querySelector('#settingsSignOutBtn');
     if (signOutBtn) {
       signOutBtn.addEventListener('click', () => {
