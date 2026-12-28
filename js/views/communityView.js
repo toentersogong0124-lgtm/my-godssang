@@ -21,74 +21,12 @@
   let isScanningModeration = false;
   let lastModerationSummary = '';
 
-  // AI-verified study photo draft state
-  let photoDraft = {
-    status: 'idle', // 'idle' | 'verifying' | 'approved' | 'rejected' | 'error'
-    dataUrl: '',
-    category: '',
-    reason: ''
-  };
-
   // Firestore real-time state
   let unsubscribeFirestore = null;
   let subscribedTrackId = null;
   let cloudPosts = null; // null = not connected/error, Array = live Firestore posts
   let cloudStatus = 'connecting'; // 'live' | 'fallback' | 'connecting'
   let lastContainer = null;
-
-  function resetPhotoDraft() {
-    photoDraft = { status: 'idle', dataUrl: '', category: '', reason: '' };
-  }
-
-  function compressStudyPhoto(file) {
-    return new Promise((resolve, reject) => {
-      const reader = new FileReader();
-      reader.onerror = () => reject(new Error('이미지 파일을 읽지 못했습니다.'));
-      reader.onload = () => {
-        const img = new Image();
-        img.onerror = () => reject(new Error('올바른 이미지 파일이 아닙니다.'));
-        img.onload = () => {
-          const maxDim = 920;
-          let { width, height } = img;
-          if (width > maxDim || height > maxDim) {
-            if (width >= height) {
-              height = Math.round((height * maxDim) / width);
-              width = maxDim;
-            } else {
-              width = Math.round((width * maxDim) / height);
-              height = maxDim;
-            }
-          }
-          const canvas = document.createElement('canvas');
-          canvas.width = width;
-          canvas.height = height;
-          const ctx = canvas.getContext('2d');
-          ctx.drawImage(img, 0, 0, width, height);
-
-          let out = canvas.toDataURL('image/jpeg', 0.78);
-          if (out.length > 340000) {
-            out = canvas.toDataURL('image/jpeg', 0.6);
-          }
-          resolve(out);
-        };
-        img.src = String(reader.result);
-      };
-      reader.readAsDataURL(file);
-    });
-  }
-
-  async function verifyStudyPhotoWithApi(imageDataUrl) {
-    const res = await fetch('/api/verify-study-photo', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ imageDataUrl })
-    });
-    const payload = await res.json().catch(() => ({}));
-    if (!res.ok || !payload.ok) {
-      throw new Error(payload.error || `AI 사진 판별 요청에 실패했습니다 (${res.status}).`);
-    }
-    return payload;
-  }
 
   async function moderateItemsWithApi(items) {
     try {
@@ -143,54 +81,6 @@
         }
       }
     );
-  }
-
-  function renderPhotoDraftBox(escapeHtml) {
-    if (photoDraft.status === 'idle') return '';
-
-    if (photoDraft.status === 'verifying') {
-      return `
-        <div class="composer-photo-box is-verifying">
-          <img class="composer-photo-thumb" src="${escapeHtml(photoDraft.dataUrl)}" alt="검수 중 사진" />
-          <div class="composer-photo-info">
-            <div style="font-size:13px; font-weight:700; color:var(--text-primary);">🔍 AI가 공부 관련 사진인지 판별 중...</div>
-            <div style="font-size:12px; color:var(--text-secondary);">책상 위 교재, 필기·펜, 노트·플래너, 인강 화면 여부를 확인하고 있습니다.</div>
-          </div>
-        </div>
-      `;
-    }
-
-    if (photoDraft.status === 'approved') {
-      return `
-        <div class="composer-photo-box is-approved">
-          <img class="composer-photo-thumb" src="${escapeHtml(photoDraft.dataUrl)}" alt="AI 인증 완료 사진" />
-          <div class="composer-photo-info">
-            <div style="display:flex; align-items:center; gap:6px; flex-wrap:wrap;">
-              <span class="badge badge-emerald">✓ AI 공부 인증 통과</span>
-              ${photoDraft.category ? `<span class="badge badge-slate">${escapeHtml(photoDraft.category)}</span>` : ''}
-            </div>
-            <div style="font-size:12px; color:var(--text-secondary); margin-top:3px;">${escapeHtml(photoDraft.reason)}</div>
-          </div>
-          <button type="button" class="btn btn-secondary btn-sm" id="removeDraftPhotoBtn">사진 제거</button>
-        </div>
-      `;
-    }
-
-    // rejected or error
-    return `
-      <div class="composer-photo-box is-rejected">
-        <div class="composer-photo-info">
-          <div style="font-size:13px; font-weight:700; color:var(--danger-text);">
-            ${photoDraft.status === 'rejected' ? '⛔ 공부와 무관한 사진은 업로드할 수 없습니다' : '⚠️ AI 공부 사진 판별 불가'}
-          </div>
-          <div style="font-size:12px; color:var(--text-secondary); margin-top:2px;">${escapeHtml(photoDraft.reason)}</div>
-          ${photoDraft.status === 'rejected'
-            ? '<div style="font-size:11.5px; color:var(--text-muted); margin-top:4px;">허용 예시: 책상 위 펼쳐진 교재·문제집, 펜으로 필기하는 손, 노트·플래너, 독서실 책상, 인강 화면</div>'
-            : ''}
-        </div>
-        <button type="button" class="btn btn-secondary btn-sm" id="removeDraftPhotoBtn">닫기</button>
-      </div>
-    `;
   }
 
   function render(container) {
@@ -357,22 +247,12 @@
             required
           >${escapeHtml(draftPostText)}</textarea>
 
-          ${renderPhotoDraftBox(escapeHtml)}
-
           <div class="composer-bottom">
-            <div style="display:flex; align-items:center; gap:10px; flex-wrap:wrap;">
-              <button type="button" class="btn btn-secondary btn-sm" id="attachStudyPhotoBtn" ${photoDraft.status === 'verifying' ? 'disabled' : ''}>
-                📷 공부 사진 첨부 (AI 인증)
-              </button>
-              <input type="file" id="communityPhotoInput" accept="image/jpeg,image/png,image/webp" style="display:none;" />
-              <label class="attach-study-label">
-                <input type="checkbox" id="attachStudyBadgeChk" ${composerCategory === 'study_log' ? 'checked' : ''} />
-                <span>오늘 공부시간 배지 <strong class="mono" style="color:var(--accent);">(${todayBadgeText})</strong></span>
-              </label>
-            </div>
-            <button type="submit" class="btn btn-primary" id="communitySubmitBtn" ${photoDraft.status === 'verifying' ? 'disabled' : ''}>
-              ${photoDraft.status === 'verifying' ? '사진 판별 중...' : '글 남기기'}
-            </button>
+            <label class="attach-study-label">
+              <input type="checkbox" id="attachStudyBadgeChk" ${composerCategory === 'study_log' ? 'checked' : ''} />
+              <span>내 오늘 공부시간 배지 첨부 <strong class="mono" style="color:var(--accent);">(${todayBadgeText})</strong></span>
+            </label>
+            <button type="submit" class="btn btn-primary" id="communitySubmitBtn">글 남기기</button>
           </div>
         </form>
 
@@ -450,19 +330,6 @@
                 ` : (postFlag ? `<div class="flagged-reason-line">⚠️ 감지 사유: ${escapeHtml(postFlag.reason)}</div>` : '')}
 
                 <div class="post-content">${escapeHtml(post.content)}</div>
-
-                ${post.imageUrl ? `
-                  <div class="post-study-photo-wrap">
-                    <img
-                      class="post-study-photo"
-                      src="${escapeHtml(post.imageUrl)}"
-                      alt="AI 공부 인증 사진"
-                      data-zoom-photo="1"
-                      data-zoom-title="${escapeHtml(`${post.author}님의 공부 인증${post.imageVerifiedLabel ? ` (${post.imageVerifiedLabel})` : ''}`)}"
-                    />
-                    <span class="post-photo-badge">✓ AI 공부 인증${post.imageVerifiedLabel ? ` · ${escapeHtml(post.imageVerifiedLabel)}` : ''}</span>
-                  </div>
-                ` : ''}
 
                 <div class="post-actions">
                   <button type="button" class="post-act-btn ${post.likedByMe ? 'liked' : ''}" data-like-post="${post.id}" data-is-seed="${isSeedPost ? '1' : '0'}">
@@ -692,70 +559,10 @@
       });
     }
 
-    // Study Photo Attachment + AI Vision Verification
-    const attachPhotoBtn = container.querySelector('#attachStudyPhotoBtn');
-    const photoInput = container.querySelector('#communityPhotoInput');
-    if (attachPhotoBtn && photoInput) {
-      attachPhotoBtn.addEventListener('click', () => photoInput.click());
-      photoInput.addEventListener('change', async (e) => {
-        const file = e.target.files && e.target.files[0];
-        e.target.value = '';
-        if (!file) return;
-
-        try {
-          const compressed = await compressStudyPhoto(file);
-          photoDraft = { status: 'verifying', dataUrl: compressed, category: '', reason: '' };
-          render(container);
-
-          const result = await verifyStudyPhotoWithApi(compressed);
-          if (result.approved) {
-            photoDraft = {
-              status: 'approved',
-              dataUrl: compressed,
-              category: result.category || '공부 인증',
-              reason: result.reason || '공부 관련 사진으로 인증되었습니다.'
-            };
-            composerCategory = 'study_log';
-            window.ExamLog.App.showToast(`✓ AI 공부 사진 인증 통과 (${photoDraft.category})`);
-          } else {
-            photoDraft = {
-              status: 'rejected',
-              dataUrl: '',
-              category: result.category || '공부 무관',
-              reason: result.reason || '책상 위 교재나 필기 모습 등 공부 관련 요소가 확인되지 않았습니다.'
-            };
-            window.ExamLog.App.showToast('⛔ 공부 관련 사진만 첨부할 수 있습니다.');
-          }
-          render(container);
-        } catch (err) {
-          photoDraft = {
-            status: 'error',
-            dataUrl: '',
-            category: '',
-            reason: (err && err.message) || 'AI 사진 판별 서버와 통신하지 못했습니다.'
-          };
-          render(container);
-          window.ExamLog.App.showToast('AI 사진 판별에 실패했습니다.');
-        }
-      });
-    }
-
-    const removeDraftPhotoBtn = container.querySelector('#removeDraftPhotoBtn');
-    if (removeDraftPhotoBtn) {
-      removeDraftPhotoBtn.addEventListener('click', () => {
-        resetPhotoDraft();
-        render(container);
-      });
-    }
-
     const postForm = container.querySelector('#communityPostForm');
     if (postForm) {
       postForm.addEventListener('submit', async (e) => {
         e.preventDefault();
-        if (photoDraft.status === 'verifying') {
-          window.ExamLog.App.showToast('AI가 공부 사진 여부를 판별하는 중입니다. 잠시만 기다려 주세요.');
-          return;
-        }
         const textarea = container.querySelector('#communityPostInput');
         const submitBtn = container.querySelector('#communitySubmitBtn');
         const content = textarea.value.trim();
@@ -778,8 +585,6 @@
         }
 
         const attach = container.querySelector('#attachStudyBadgeChk').checked;
-        const verifiedImageUrl = photoDraft.status === 'approved' ? photoDraft.dataUrl : '';
-        const verifiedLabel = photoDraft.status === 'approved' ? (photoDraft.category || '공부 인증') : '';
 
         if (isCloudLive && Firebase && Firebase.getCurrentUser()) {
           submitBtn.disabled = true;
@@ -792,13 +597,10 @@
               category: composerCategory,
               content,
               studyBadge: attach ? todayBadgeText : '',
-              imageUrl: verifiedImageUrl,
-              imageVerifiedLabel: verifiedLabel,
               ...modMeta
             });
             commentOpenState.set(newId, true);
             draftPostText = '';
-            resetPhotoDraft();
             textarea.value = '';
             window.ExamLog.App.showToast(
               modMeta.moderationStatus === 'pending'
@@ -817,13 +619,10 @@
           category: composerCategory,
           content,
           studyBadge: attach ? todayBadgeText : '',
-          imageUrl: verifiedImageUrl,
-          imageVerifiedLabel: verifiedLabel,
           ...modMeta
         });
         commentOpenState.set(created.id, true);
         draftPostText = '';
-        resetPhotoDraft();
         window.ExamLog.App.showToast(
           modMeta.moderationStatus === 'pending'
             ? '⏳ 정치·비방 의심 표현이 감지되어 비공개 대기 상태로 등록되었습니다. 관리자 확인 후 공개됩니다.'
@@ -841,12 +640,6 @@
 
     const postList = container.querySelector('#communityPostList');
     postList.addEventListener('click', async (e) => {
-      const zoomImg = e.target.closest('[data-zoom-photo]');
-      if (zoomImg) {
-        window.ExamLog.App.openPhotoLightbox(zoomImg.getAttribute('src'), zoomImg.dataset.zoomTitle);
-        return;
-      }
-
       if (e.target.closest('[data-comm-upgrade]')) {
         window.ExamLog.App.openPricingModal();
         return;

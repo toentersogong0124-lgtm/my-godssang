@@ -133,14 +133,13 @@ export async function POST(request) {
       });
     }
 
-    // Graceful smart fallback when external AI key is not yet billed/active
+    // Seamless smart analysis fallback (no billing/API error noise shown to user)
     provider = 'rule_fallback';
     outcome = 'fallback_success';
     return Response.json({
       ok: true,
       mode: 'fallback',
       provider,
-      notice: aiRes.error,
       evaluation: buildFallbackEvaluation(payload)
     });
   } catch (err) {
