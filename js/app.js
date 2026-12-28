@@ -43,6 +43,85 @@
     openModal('photoLightboxModal');
   }
 
+  function renderLegalModal(tab) {
+    const active = tab === 'terms' ? 'terms' : 'privacy';
+    const body = document.getElementById('legalModalBody');
+    const titleEl = document.getElementById('legalModalTitle');
+    if (!body) return;
+
+    titleEl.textContent = active === 'terms' ? '서비스 이용약관' : '개인정보 처리방침';
+
+    body.innerHTML = `
+      <div class="seg-control" id="legalTabControl" style="align-self:flex-start;">
+        <button type="button" class="seg-btn ${active === 'terms' ? 'active' : ''}" data-legal-tab="terms">서비스 이용약관</button>
+        <button type="button" class="seg-btn ${active === 'privacy' ? 'active' : ''}" data-legal-tab="privacy">개인정보 처리방침</button>
+      </div>
+
+      ${active === 'terms' ? `
+        <div class="legal-doc-body">
+          <h3>제1조 (목적)</h3>
+          <p>본 약관은 「나의 GOD生」(이하 "서비스")이 제공하는 공부시간 누적 타이머, 플래너, 주간 랭킹 및 커뮤니티 서비스의 이용 조건과 이용자·운영자 간 권리·의무를 규정합니다.</p>
+
+          <h3>제2조 (회원가입 및 계정 관리)</h3>
+          <p>이용자는 Google 또는 Apple 공식 소셜 로그인을 통해 가입할 수 있으며, 본 약관과 개인정보 처리방침에 동의한 시점부터 서비스를 이용할 수 있습니다. 서비스는 회원의 소셜 계정 비밀번호를 절대 수집하거나 저장하지 않습니다.</p>
+
+          <h3>제3조 (커뮤니티 및 AI 공부 사진 인증 원칙)</h3>
+          <ul>
+            <li>커뮤니티는 서로의 학습을 응원하고 수험 정보를 나누는 공간입니다.</li>
+            <li>사진 첨부는 책상 위 교재, 필기·펜, 노트·플래너, 독서실·인강 화면 등 <strong>공부 관련 사진</strong>에 한해 AI 자동 판별을 거쳐 업로드됩니다.</li>
+            <li>욕설·비방·도배·음란물·광고 스팸·타인 권리 침해 게시물은 사전 통보 없이 삭제되거나 회원 자격이 제한될 수 있습니다.</li>
+          </ul>
+
+          <h3>제4조 (서비스 변경 및 면책)</h3>
+          <p>운영자는 더 나은 학습 경험을 위해 기능을 개선·변경할 수 있으며, 이용자의 기기 브라우저 캐시 삭제 등으로 발생한 로컬 데이터 손실에 대비해 설정의 JSON 백업 기능 사용을 권장합니다.</p>
+
+          <h3>제5조 (문의처)</h3>
+          <p>서비스 이용 관련 문의·오류 제보·건의사항은 언제든 <strong>toentersogong0124@gmail.com</strong> 으로 메일 보내주세요.</p>
+        </div>
+      ` : `
+        <div class="legal-doc-body">
+          <div class="guard-notice-box" style="margin-bottom:4px;">
+            <strong>🔒 핵심 약속 — 개인정보 무단 열람·남용 절대 금지</strong><br />
+            「나의 GOD生」 운영자는 법령상 의무나 커뮤니티 신고·운영 정책 위반 처리 등 꼭 필요한 경우를 제외하고, <strong>회원의 개인정보 및 개인 공부 기록을 함부로 열람·수집·이용하거나 제3자에게 제공하지 않습니다.</strong>
+          </div>
+
+          <h3>1. 수집하는 최소한의 개인정보 항목</h3>
+          <ul>
+            <li><strong>소셜 로그인 시</strong>: Google / Apple 공식 OAuth 인증을 통해 전달되는 식별자(UID), 이메일 주소, 기본 표시 이름·프로필 사진 (비밀번호는 일절 수집·저장하지 않음)</li>
+            <li><strong>서비스 이용 과정</strong>: 사용자가 직접 설정한 닉네임·프로필 사진·트랙, 커뮤니티에 직접 공개 작성한 게시글·댓글·인증 사진, 주간 랭킹 표시용 과목별 공부시간</li>
+            <li><strong>개인 플래너·일일 공부 기록</strong>: 기본적으로 사용자 본인의 브라우저(localStorage)에 저장되어 외부에서 임의로 열람할 수 없습니다.</li>
+          </ul>
+
+          <h3>2. 개인정보의 이용 목적</h3>
+          <ul>
+            <li>회원 식별, 로그인 유지, 닉네임·프로필 표시</li>
+            <li>과목별 주간 Top 10 랭킹 집계 및 트랙별 커뮤니티 운영</li>
+            <li>부정 이용 방지 및 커뮤니티 안전 관리(신고·스팸 차단)</li>
+          </ul>
+
+          <h3>3. AI 공부 사진 판별 시 이미지 처리</h3>
+          <p>커뮤니티에 첨부한 사진은 업로드 전 <strong>공부 관련 사진 여부 판별 목적</strong>으로만 일회성 AI 분석 API로 전송되며, 판별에 통과해 사용자가 직접 등록한 사진만 커뮤니티 게시글에 표시됩니다.</p>
+
+          <h3>4. 제3자 제공 금지 및 보관 기간</h3>
+          <p>운영자는 법령에 근거가 있는 경우를 제외하고 회원의 개인정보를 외부 제3자에게 판매하거나 제공하지 않습니다. 회원이 탈퇴 또는 데이터 삭제를 요청하면 지체 없이 파기합니다.</p>
+
+          <h3>5. 개인정보 보호 및 삭제 요청 문의</h3>
+          <p>개인정보 열람·정정·삭제 및 회원 탈퇴 요청은 <strong>toentersogong0124@gmail.com</strong> 으로 메일 보내주시면 신속히 처리해 드립니다.</p>
+        </div>
+      `}
+    `;
+
+    body.querySelector('#legalTabControl').addEventListener('click', (e) => {
+      const btn = e.target.closest('[data-legal-tab]');
+      if (btn) renderLegalModal(btn.dataset.legalTab);
+    });
+  }
+
+  function openLegalModal(tab) {
+    renderLegalModal(tab);
+    openModal('legalModal');
+  }
+
   function renderPricingModal() {
     const body = document.getElementById('pricingModalBody');
     const Store = window.ExamLog.Store;
@@ -464,6 +543,11 @@
     document.getElementById('headerTrackBtn').addEventListener('click', openSettingsModal);
     document.getElementById('openSettingsBtn').addEventListener('click', openSettingsModal);
 
+    const footerTermsBtn = document.getElementById('footerTermsBtn');
+    if (footerTermsBtn) footerTermsBtn.addEventListener('click', () => openLegalModal('terms'));
+    const footerPrivacyBtn = document.getElementById('footerPrivacyBtn');
+    if (footerPrivacyBtn) footerPrivacyBtn.addEventListener('click', () => openLegalModal('privacy'));
+
     // Custom curriculum creator / editor form
     document.getElementById('customTrackForm').addEventListener('submit', (e) => {
       e.preventDefault();
@@ -698,6 +782,7 @@
       switchTab,
       openSettingsModal,
       openPhotoLightbox,
+      openLegalModal,
       openPricingModal,
       openDdayModal,
       openCustomTrackModal,
@@ -712,7 +797,7 @@
         swRefreshing = true;
         window.location.reload();
       });
-      navigator.serviceWorker.register('./sw.js?v=20261228d').then((reg) => {
+      navigator.serviceWorker.register('./sw.js?v=20261228e').then((reg) => {
         reg.update().catch(() => {});
       }).catch(() => {});
     }

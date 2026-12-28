@@ -111,6 +111,10 @@
           </div>
           <button type="submit" class="btn btn-primary" style="height:40px; padding:0 22px;">시작하기</button>
         </form>
+
+        <div style="text-align:center; font-size:12px; color:var(--text-muted); border-top:1px solid var(--border); padding-top:12px;">
+          문의·오류 제보: <a href="mailto:toentersogong0124@gmail.com" style="color:var(--accent); font-weight:700;">toentersogong0124@gmail.com</a> 으로 메일 보내주세요.
+        </div>
       </div>
     `;
 

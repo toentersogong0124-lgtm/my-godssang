@@ -18,6 +18,8 @@
     </svg>
   `;
 
+  const CONSENT_STORAGE_KEY = 'my_godsaeng_terms_agreed_v1';
+
   function render() {
     const overlay = document.getElementById('landingOverlay');
     if (!overlay) return;
@@ -27,6 +29,8 @@
       overlay.classList.remove('open');
       return;
     }
+
+    const prevAgreed = localStorage.getItem(CONSENT_STORAGE_KEY) === '1';
 
     overlay.innerHTML = `
       <div class="landing-hero">
@@ -41,21 +45,55 @@
           </div>
 
           <div class="landing-actions">
-            <button type="button" class="google-signin-btn" id="googleSignInPopupBtn">
+            <!-- REQUIRED TERMS & PRIVACY CONSENT BEFORE SIGN-UP -->
+            <div class="landing-consent-card" id="landingConsentCard">
+              <label class="consent-all-row">
+                <input type="checkbox" id="consentAllChk" ${prevAgreed ? 'checked' : ''} />
+                <span><strong>필수 약관 전체 동의</strong></span>
+              </label>
+
+              <div class="consent-divider"></div>
+
+              <div class="consent-item-row">
+                <label class="consent-item-label">
+                  <input type="checkbox" id="consentTermsChk" ${prevAgreed ? 'checked' : ''} />
+                  <span><strong style="color:var(--accent);">[필수]</strong> 서비스 이용약관 동의</span>
+                </label>
+                <button type="button" class="consent-view-btn" data-open-legal="terms">전문 보기</button>
+              </div>
+
+              <div class="consent-item-row">
+                <label class="consent-item-label">
+                  <input type="checkbox" id="consentPrivacyChk" ${prevAgreed ? 'checked' : ''} />
+                  <span><strong style="color:var(--accent);">[필수]</strong> 개인정보 처리방침 동의</span>
+                </label>
+                <button type="button" class="consent-view-btn" data-open-legal="privacy">전문 보기</button>
+              </div>
+
+              <div class="consent-promise">
+                🔒 로그인에 필요한 최소 정보만 사용하며, 운영자는 회원의 개인정보 및 개인 공부 기록을 함부로 열람하거나 제3자에게 제공하지 않습니다.
+              </div>
+            </div>
+
+            <button type="button" class="google-signin-btn ${prevAgreed ? '' : 'is-pending-consent'}" id="googleSignInPopupBtn">
               ${GOOGLE_G_SVG}
               <span id="googleSignInBtnText">Google 아이디로 회원가입 · 시작하기</span>
             </button>
 
-            <button type="button" class="apple-signin-btn" id="appleSignInPopupBtn">
+            <button type="button" class="apple-signin-btn ${prevAgreed ? '' : 'is-pending-consent'}" id="appleSignInPopupBtn">
               ${APPLE_SVG}
               <span id="appleSignInBtnText">Apple 아이디로 회원가입 · 시작하기</span>
             </button>
 
-            <div id="landingAuthError" style="display:none; max-width:380px; padding:10px 14px; border-radius:10px; background:rgba(255,241,242,0.96); border:1px solid #fecdd3; color:#be123c; font-size:12.5px; font-weight:600; line-height:1.45;"></div>
+            <div id="landingAuthError" style="display:none; max-width:380px; width:100%; padding:10px 14px; border-radius:10px; background:rgba(255,241,242,0.96); border:1px solid #fecdd3; color:#be123c; font-size:12.5px; font-weight:600; line-height:1.45;"></div>
 
             <div class="landing-tracks-line">
               감정평가사 · 회계사 · 노무사 · 계리사 · 변리사 · 기술 엔지니어 · 편입 · 대학생
             </div>
+
+            <footer class="landing-footer-note">
+              <span>문의 시 <a href="mailto:toentersogong0124@gmail.com">toentersogong0124@gmail.com</a> 으로 메일 보내주세요.</span>
+            </footer>
           </div>
         </div>
       </div>
@@ -63,13 +101,62 @@
 
     overlay.classList.add('open');
 
+    const consentCard = overlay.querySelector('#landingConsentCard');
+    const allChk = overlay.querySelector('#consentAllChk');
+    const termsChk = overlay.querySelector('#consentTermsChk');
+    const privacyChk = overlay.querySelector('#consentPrivacyChk');
     const googleBtn = overlay.querySelector('#googleSignInPopupBtn');
     const googleText = overlay.querySelector('#googleSignInBtnText');
     const appleBtn = overlay.querySelector('#appleSignInPopupBtn');
     const appleText = overlay.querySelector('#appleSignInBtnText');
     const errEl = overlay.querySelector('#landingAuthError');
 
+    function syncConsentUI() {
+      const both = termsChk.checked && privacyChk.checked;
+      allChk.checked = both;
+      googleBtn.classList.toggle('is-pending-consent', !both);
+      appleBtn.classList.toggle('is-pending-consent', !both);
+      if (both) {
+        consentCard.classList.remove('needs-consent');
+        localStorage.setItem(CONSENT_STORAGE_KEY, '1');
+      } else {
+        localStorage.removeItem(CONSENT_STORAGE_KEY);
+      }
+    }
+
+    allChk.addEventListener('change', () => {
+      termsChk.checked = allChk.checked;
+      privacyChk.checked = allChk.checked;
+      syncConsentUI();
+      if (allChk.checked) errEl.style.display = 'none';
+    });
+
+    termsChk.addEventListener('change', () => {
+      syncConsentUI();
+      if (termsChk.checked && privacyChk.checked) errEl.style.display = 'none';
+    });
+
+    privacyChk.addEventListener('change', () => {
+      syncConsentUI();
+      if (termsChk.checked && privacyChk.checked) errEl.style.display = 'none';
+    });
+
+    overlay.querySelectorAll('[data-open-legal]').forEach((btn) => {
+      btn.addEventListener('click', (e) => {
+        e.preventDefault();
+        window.ExamLog.App.openLegalModal(btn.dataset.openLegal);
+      });
+    });
+
     async function handleSocialAuth(provider) {
+      if (!termsChk.checked || !privacyChk.checked) {
+        consentCard.classList.add('needs-consent');
+        errEl.textContent = '회원가입 및 시작 전에 [필수] 서비스 이용약관과 개인정보 처리방침에 모두 동의해 주세요.';
+        errEl.style.display = 'block';
+        consentCard.scrollIntoView({ behavior: 'smooth', block: 'center' });
+        return;
+      }
+
       errEl.style.display = 'none';
       googleBtn.disabled = true;
       appleBtn.disabled = true;
