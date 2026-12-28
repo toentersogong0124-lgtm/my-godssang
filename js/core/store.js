@@ -59,8 +59,11 @@
         trackId: 'cpa',
         nickname: '열공수험생',
         avatarUrl: '',
+        theme: 'crimson', // 'crimson' | 'paper' (free) | 'dark' | 'midnight' (pro)
+        customBadge: '',  // Pro decorative nickname badge
         activeExamStage: '1st'
       },
+      privateRooms: [], // [{ id, code, name, trackId, createdAt }]
       // Per-track user subject overrides & custom subjects
       // customSubjects[trackId] = { '1st': [...], '2nd': [...] } or { all: [...] }
       customSubjects: {},
@@ -110,6 +113,7 @@
       ddays: (Array.isArray(raw.ddays) && raw.ddays.length > 0) ? raw.ddays : base.ddays,
       activeDdayId: raw.activeDdayId || (Array.isArray(raw.ddays) && raw.ddays[0] ? raw.ddays[0].id : base.activeDdayId),
       profile: { ...base.profile, ...(raw.profile || {}) },
+      privateRooms: Array.isArray(raw.privateRooms) ? raw.privateRooms : [],
       customSubjects: raw.customSubjects || {},
       customTracks: Array.isArray(raw.customTracks) ? raw.customTracks : [],
       hiddenSubjectIds: Array.isArray(raw.hiddenSubjectIds) ? raw.hiddenSubjectIds : [],
@@ -427,8 +431,7 @@
     rec.subjectStudiedSec[subjectId] = (rec.subjectStudiedSec[subjectId] || 0) + secs;
   }
 
-  // Launch promo: Free community posting & commenting for 3 months after launch (2026-12-28 ~ 2027-03-28)
-  const COMMUNITY_FREE_PROMO_END = '2027-03-28';
+  const FREE_CUSTOM_TRACK_LIMIT = 2;
 
   function isAdmin() {
     const stateEmail = (state.auth && state.auth.email) || '';
@@ -442,13 +445,70 @@
     return String(email).trim().toLowerCase() === 'toentersogong0124@gmail.com';
   }
 
-  function isCommunityFreePromoActive() {
-    const today = window.ExamLog.DateUtils.todayKey();
-    return today <= COMMUNITY_FREE_PROMO_END;
+  function canWriteCommunity() {
+    // New policy: Community posts & comments are 100% FREE for all users!
+    return true;
   }
 
-  function canWriteCommunity() {
-    return isAdmin() || isPro() || isCommunityFreePromoActive();
+  function canCreateMoreCustomTracks() {
+    if (isPro()) return true;
+    return getCustomTracks().length < FREE_CUSTOM_TRACK_LIMIT;
+  }
+
+  function setTheme(themeId) {
+    state.profile.theme = themeId || 'crimson';
+    document.documentElement.setAttribute('data-theme', state.profile.theme);
+    save(true);
+  }
+
+  function setCustomBadge(badgeText) {
+    state.profile.customBadge = String(badgeText || '').trim();
+    save(true);
+  }
+
+  function getPrivateRooms() {
+    return Array.isArray(state.privateRooms) ? state.privateRooms : [];
+  }
+
+  function createPrivateRoom(name) {
+    const clean = String(name || '').trim();
+    if (!clean) return null;
+    const code = 'GOD-' + String(Math.floor(1000 + Math.random() * 9000));
+    const room = {
+      id: `room_${code.toLowerCase()}`,
+      code,
+      name: clean,
+      createdAt: Date.now()
+    };
+    if (!Array.isArray(state.privateRooms)) state.privateRooms = [];
+    state.privateRooms.unshift(room);
+    save(true);
+    return room;
+  }
+
+  function joinPrivateRoom(code, displayName) {
+    const cleanCode = String(code || '').trim().toUpperCase();
+    if (!cleanCode) return null;
+    const id = `room_${cleanCode.toLowerCase()}`;
+    if (!Array.isArray(state.privateRooms)) state.privateRooms = [];
+    let existing = state.privateRooms.find((r) => r.id === id);
+    if (!existing) {
+      existing = {
+        id,
+        code: cleanCode,
+        name: String(displayName || '').trim() || `비공개 스터디 (${cleanCode})`,
+        createdAt: Date.now()
+      };
+      state.privateRooms.unshift(existing);
+      save(true);
+    }
+    return existing;
+  }
+
+  function leavePrivateRoom(roomId) {
+    if (!Array.isArray(state.privateRooms)) return;
+    state.privateRooms = state.privateRooms.filter((r) => r.id !== roomId);
+    save(true);
   }
 
   function getTier() {
@@ -721,9 +781,15 @@
     setAuthUser,
     clearAuthUser,
     isAdmin,
-    isCommunityFreePromoActive,
     canWriteCommunity,
-    COMMUNITY_FREE_PROMO_END,
+    canCreateMoreCustomTracks,
+    FREE_CUSTOM_TRACK_LIMIT,
+    setTheme,
+    setCustomBadge,
+    getPrivateRooms,
+    createPrivateRoom,
+    joinPrivateRoom,
+    leavePrivateRoom,
     getTier,
     isPro,
     isLifetime,

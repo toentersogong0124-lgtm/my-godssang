@@ -76,23 +76,25 @@
     const isAdmin = Store.isAdmin();
     const isPro = Store.isPro();
     const isLifetime = Store.isLifetime();
-    const isPromoFree = Store.isCommunityFreePromoActive();
-    const canWrite = Store.canWriteCommunity();
-    if (!viewingTrackId || lastProfileTrackId !== state.profile.trackId) {
+    const privateRooms = Store.getPrivateRooms();
+
+    if (!viewingTrackId || (lastProfileTrackId !== state.profile.trackId && !String(viewingTrackId).startsWith('room_'))) {
       viewingTrackId = state.profile.trackId;
       lastProfileTrackId = state.profile.trackId;
     }
 
     ensureCloudSubscription(viewingTrackId);
 
-    const track = Tracks.getTrack(viewingTrackId);
+    const activePrivateRoom = privateRooms.find((r) => r.id === viewingTrackId) || null;
+    const track = activePrivateRoom
+      ? { id: activePrivateRoom.id, name: `🔒 ${activePrivateRoom.name}` }
+      : Tracks.getTrack(viewingTrackId);
     const allTracks = Tracks.getTrackList();
     const isCloudLive = cloudStatus === 'live' && Array.isArray(cloudPosts);
 
-    // Combine real Firestore posts (top) with local seed posts only if no cloud posts exist yet
     const localPosts = Store.CommunityAPI.getPosts(viewingTrackId);
     const allPosts = isCloudLive
-      ? (cloudPosts.length > 0 ? cloudPosts : localPosts)
+      ? (cloudPosts.length > 0 || activePrivateRoom ? cloudPosts : localPosts)
       : localPosts;
 
     const filteredPosts = activeCategory === 'all'
@@ -117,71 +119,69 @@
       </div>
 
       <div class="community-layout">
-        <!-- TRACK LOUNGE SWITCHER -->
-        <div class="chip-bar" id="communityTrackChips" aria-label="분류별 커뮤니티 전환">
-          ${allTracks.map((t) => `
-            <button type="button" class="chip ${t.id === viewingTrackId ? 'active' : ''}" data-comm-track="${t.id}">
-              <span>${escapeHtml(t.name)}</span>
-              ${t.id === state.profile.trackId ? '<span style="font-size:10px; opacity:0.85;">(내 트랙)</span>' : ''}
-            </button>
-          `).join('')}
+        <!-- TRACK LOUNGE + PRIVATE STUDY ROOM SWITCHER -->
+        <div style="display:flex; align-items:center; justify-content:space-between; gap:10px; flex-wrap:wrap;">
+          <div class="chip-bar" id="communityTrackChips" aria-label="분류별 커뮤니티 전환">
+            ${allTracks.map((t) => `
+              <button type="button" class="chip ${t.id === viewingTrackId ? 'active' : ''}" data-comm-track="${t.id}">
+                <span>${escapeHtml(t.name)}</span>
+                ${t.id === state.profile.trackId ? '<span style="font-size:10px; opacity:0.85;">(내 트랙)</span>' : ''}
+              </button>
+            `).join('')}
+            ${privateRooms.map((r) => `
+              <button type="button" class="chip ${r.id === viewingTrackId ? 'active' : ''}" data-comm-track="${r.id}" style="border-style:dashed;">
+                <span>🔒 ${escapeHtml(r.name)}</span>
+              </button>
+            `).join('')}
+          </div>
+
+          <div style="display:flex; gap:6px; flex-wrap:wrap;">
+            <button type="button" class="btn btn-secondary btn-sm" id="joinPrivateRoomBtn">초대코드 입장</button>
+            <button type="button" class="btn btn-primary btn-sm" id="createPrivateRoomBtn">${isPro ? '+ 비공개 스터디 방' : '🔒 비공개 스터디 방'}</button>
+          </div>
         </div>
 
-        <!-- POST COMPOSER (ADMIN / PRO / 3-MONTH LAUNCH FREE PROMO) -->
-        ${canWrite ? `
-          ${!isPro && !isAdmin && isPromoFree ? `
-            <div class="guard-notice-box" style="display:flex; align-items:center; justify-content:space-between; gap:10px; flex-wrap:wrap;">
-              <span>🎉 <strong>오픈 기념 3개월 무료 개방 (~${Store.COMMUNITY_FREE_PROMO_END.replace(/-/g, '.')})</strong> · 모든 회원이 자유롭게 글쓰기와 댓글을 남길 수 있습니다!</span>
-              <span class="badge badge-indigo">무료 이벤트 중</span>
-            </div>
-          ` : ''}
-          <form class="card community-composer" id="communityPostForm">
-            <div class="composer-top">
-              <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
-                <span class="post-avatar">${state.profile.avatarUrl ? `<img src="${escapeHtml(state.profile.avatarUrl)}" alt="내 프로필" />` : escapeHtml((state.profile.nickname || '나').slice(0, 1))}</span>
-                <strong style="font-size:13.5px;">${escapeHtml(state.profile.nickname || '열공수험생')}</strong>
-                ${isAdmin
-                  ? '<span class="badge badge-indigo">🛡️ 관리자</span>'
-                  : (isLifetime
-                      ? '<span class="badge badge-gold">👑 평생 회원</span>'
-                      : (isPro ? '<span class="badge badge-indigo">연간 패스</span>' : '<span class="badge badge-slate">오픈 무료 참여</span>'))}
-                <span style="font-size:12px; color:var(--text-muted);">· ${escapeHtml(track.name)} 라운지</span>
-              </div>
-
-              <div class="chip-bar" id="composerCatChips">
-                <button type="button" class="chip ${composerCategory === 'free' ? 'active' : ''}" data-comp-cat="free" style="padding:4px 10px; font-size:12px;">자유수다</button>
-                <button type="button" class="chip ${composerCategory === 'study_log' ? 'active' : ''}" data-comp-cat="study_log" style="padding:4px 10px; font-size:12px;">공부인증</button>
-                <button type="button" class="chip ${composerCategory === 'question' ? 'active' : ''}" data-comp-cat="question" style="padding:4px 10px; font-size:12px;">질문·정보</button>
-              </div>
-            </div>
-
-            <textarea
-              class="textarea"
-              id="communityPostInput"
-              placeholder="${escapeHtml(track.name)} 수험생들과 나누고 싶은 이야기를 남겨보세요..."
-              maxlength="500"
-              required
-            ></textarea>
-
-            <div class="composer-bottom">
-              <label class="attach-study-label">
-                <input type="checkbox" id="attachStudyBadgeChk" ${composerCategory === 'study_log' ? 'checked' : ''} />
-                <span>내 오늘 공부시간 배지 첨부 <strong class="mono" style="color:var(--accent);">(${todayBadgeText})</strong></span>
-              </label>
-              <button type="submit" class="btn btn-primary" id="communitySubmitBtn">글 남기기</button>
-            </div>
-          </form>
-        ` : `
-          <div class="pro-lock-box">
-            <div>
-              <div style="font-weight:700; font-size:14px; color:var(--text-primary);">📖 무료 회원은 커뮤니티 열람(읽기)이 가능합니다</div>
-              <div style="font-size:12.5px; color:var(--text-secondary); margin-top:2px;">
-                질문·공부인증·후기 글쓰기 및 댓글 권한은 <strong>연간 패스(8,000원/년) · 평생 패스(30,000원)</strong>에서 개방됩니다.
-              </div>
-            </div>
-            <button type="button" class="btn btn-primary btn-sm" id="commOpenPricingBtn">글쓰기 권한 열기</button>
+        ${activePrivateRoom ? `
+          <div class="guard-notice-box" style="display:flex; align-items:center; justify-content:space-between; gap:10px; flex-wrap:wrap;">
+            <span>🔒 <strong>${escapeHtml(activePrivateRoom.name)}</strong> 비공개 소수 정예 스터디 방 · 초대코드: <strong class="mono">${escapeHtml(activePrivateRoom.code)}</strong></span>
+            <button type="button" class="btn btn-secondary btn-sm" id="leavePrivateRoomBtn">방 나가기</button>
           </div>
-        `}
+        ` : ''}
+
+        <!-- POST COMPOSER (100% FREE FOR ALL USERS) -->
+        <form class="card community-composer" id="communityPostForm">
+          <div class="composer-top">
+            <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
+              <span class="post-avatar">${state.profile.avatarUrl ? `<img src="${escapeHtml(state.profile.avatarUrl)}" alt="내 프로필" />` : escapeHtml((state.profile.nickname || '나').slice(0, 1))}</span>
+              <strong style="font-size:13.5px;">${escapeHtml(state.profile.nickname || '열공수험생')}</strong>
+              ${isAdmin ? '<span class="badge badge-indigo">🛡️ 관리자</span>' : ''}
+              ${state.profile.customBadge && isPro ? `<span class="badge badge-gold">${escapeHtml(state.profile.customBadge)}</span>` : (isLifetime ? '<span class="badge badge-gold">👑 평생 회원</span>' : '')}
+              <span style="font-size:12px; color:var(--text-muted);">· ${escapeHtml(track.name)}</span>
+            </div>
+
+            <div class="chip-bar" id="composerCatChips">
+              <button type="button" class="chip ${composerCategory === 'free' ? 'active' : ''}" data-comp-cat="free" style="padding:4px 10px; font-size:12px;">자유수다</button>
+              <button type="button" class="chip ${composerCategory === 'study_log' ? 'active' : ''}" data-comp-cat="study_log" style="padding:4px 10px; font-size:12px;">공부인증</button>
+              <button type="button" class="chip ${composerCategory === 'question' ? 'active' : ''}" data-comp-cat="question" style="padding:4px 10px; font-size:12px;">질문·정보</button>
+            </div>
+          </div>
+
+          <textarea
+            class="textarea"
+            id="communityPostInput"
+            placeholder="${escapeHtml(track.name)}에서 나누고 싶은 이야기를 자유롭게 남겨보세요..."
+            maxlength="500"
+            required
+          ></textarea>
+
+          <div class="composer-bottom">
+            <label class="attach-study-label">
+              <input type="checkbox" id="attachStudyBadgeChk" ${composerCategory === 'study_log' ? 'checked' : ''} />
+              <span>내 오늘 공부시간 배지 첨부 <strong class="mono" style="color:var(--accent);">(${todayBadgeText})</strong></span>
+            </label>
+            <button type="submit" class="btn btn-primary" id="communitySubmitBtn">글 남기기</button>
+          </div>
+        </form>
 
         <!-- CATEGORY FILTER -->
         <div class="chip-bar" id="communityCatFilter">
@@ -255,17 +255,10 @@
                       </div>
                     `).join('')}
 
-                    ${canWrite ? `
-                      <form class="comment-form" data-comment-form="${post.id}" data-is-seed="${isSeedPost ? '1' : '0'}">
-                        <input type="text" class="input" placeholder="댓글을 입력하고 Enter..." maxlength="200" required style="padding:7px 10px; font-size:13px;" />
-                        <button type="submit" class="btn btn-secondary btn-sm">등록</button>
-                      </form>
-                    ` : `
-                      <div style="font-size:12px; color:var(--text-muted); display:flex; align-items:center; justify-content:space-between; gap:8px;">
-                        <span>🔒 댓글 작성은 연간/평생 패스 회원에게 개방됩니다.</span>
-                        <button type="button" data-comm-upgrade="1" style="color:var(--accent); font-weight:700;">패스 보기</button>
-                      </div>
-                    `}
+                    <form class="comment-form" data-comment-form="${post.id}" data-is-seed="${isSeedPost ? '1' : '0'}">
+                      <input type="text" class="input" placeholder="댓글을 입력하고 Enter..." maxlength="200" required style="padding:7px 10px; font-size:13px;" />
+                      <button type="submit" class="btn btn-secondary btn-sm">등록</button>
+                    </form>
                   </div>
                 ` : ''}
               </article>
@@ -284,9 +277,44 @@
       render(container);
     });
 
-    const commPricingBtn = container.querySelector('#commOpenPricingBtn');
-    if (commPricingBtn) {
-      commPricingBtn.addEventListener('click', () => window.ExamLog.App.openPricingModal());
+    container.querySelector('#createPrivateRoomBtn').addEventListener('click', () => {
+      if (!isPro) {
+        window.ExamLog.App.openPricingModal();
+        window.ExamLog.App.showToast('비공개 소수 정예 스터디 방 생성은 유료 패스 전용입니다.');
+        return;
+      }
+      const roomName = prompt('새 비공개 스터디 방 이름을 입력하세요 (예: 변리사 6시 기상방):');
+      if (!roomName || !roomName.trim()) return;
+      const room = Store.createPrivateRoom(roomName);
+      if (room) {
+        viewingTrackId = room.id;
+        window.ExamLog.App.showToast(`비공개 방 생성 완료! 초대코드: ${room.code}`);
+      }
+    });
+
+    container.querySelector('#joinPrivateRoomBtn').addEventListener('click', () => {
+      if (!isPro && privateRooms.length >= 1) {
+        window.ExamLog.App.openPricingModal();
+        window.ExamLog.App.showToast('무료 회원은 스터디 방 1개까지 참여할 수 있습니다.');
+        return;
+      }
+      const code = prompt('참여할 비공개 스터디 초대코드를 입력하세요 (예: GOD-4821):');
+      if (!code || !code.trim()) return;
+      const room = Store.joinPrivateRoom(code);
+      if (room) {
+        viewingTrackId = room.id;
+        window.ExamLog.App.showToast(`${room.code} 스터디 방에 입장했습니다.`);
+      }
+    });
+
+    const leaveBtn = container.querySelector('#leavePrivateRoomBtn');
+    if (leaveBtn && activePrivateRoom) {
+      leaveBtn.addEventListener('click', () => {
+        if (!confirm('이 비공개 스터디 방에서 나갈까요?')) return;
+        Store.leavePrivateRoom(activePrivateRoom.id);
+        viewingTrackId = state.profile.trackId;
+        window.ExamLog.App.showToast('스터디 방에서 나갔습니다.');
+      });
     }
 
     const composerCatChips = container.querySelector('#composerCatChips');

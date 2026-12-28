@@ -148,10 +148,10 @@
             </div>
             <div class="pricing-price mono">0원</div>
             <p style="font-size:12px; color:var(--text-secondary); margin-top:6px;">
-              트랙 1개 · 기본 타이머/플래너 · 대표 1과목 Top 10 · 커뮤니티 읽기
+              타이머 무제한 · 커뮤니티 글·댓글 전면 무료 · 기본 트랙 · 기본 테마 2종 · 커스텀 2개 · 7일 통계
             </p>
           </div>
-          <button type="button" class="btn ${tier === 'free' ? 'btn-secondary' : 'btn-secondary'}" data-select-tier="free" ${tier === 'free' ? 'disabled' : ''}>
+          <button type="button" class="btn btn-secondary" data-select-tier="free" ${tier === 'free' ? 'disabled' : ''}>
             ${tier === 'free' ? '현재 플랜' : '무료 플랜으로 전환'}
           </button>
         </div>
@@ -164,7 +164,7 @@
             </div>
             <div class="pricing-price mono">8,000원 <span>/ 년</span></div>
             <p style="font-size:12px; color:var(--text-secondary); margin-top:6px;">
-              멀티 트랙 · 자동 이월 · 회독 역산 · 전 과목 Top 10 · AI 분석 · 커뮤니티 글쓰기 · 광고 제거
+              광고 전면 제거 · 커스텀 트랙 무제한 · 다크모드/뱃지 · 월간/연간 통계 · CSV 리포트 · 비공개 스터디 방
             </p>
           </div>
           <button type="button" class="btn btn-primary" data-select-tier="annual" ${tier === 'annual' ? 'disabled' : ''}>
@@ -180,7 +180,7 @@
             </div>
             <div class="pricing-price mono">30,000원 <span>/ 1회</span></div>
             <p style="font-size:12px; color:var(--text-secondary); margin-top:6px;">
-              연간 패스 전체 기능 영구 소장 + <strong>👑 평생 회원 전용 배지</strong> 부여
+              유료 전체 기능 영구 소장 + <strong>👑 평생 회원 전용 배지</strong>
             </p>
           </div>
           <button type="button" class="btn ${tier === 'lifetime' ? 'btn-secondary' : 'btn-primary'}" data-select-tier="lifetime" ${tier === 'lifetime' ? 'disabled' : ''}>
@@ -194,35 +194,30 @@
           <thead>
             <tr>
               <th>구분</th>
-              <th>무료 (Free)</th>
-              <th>연간 패스 (8,000원 / 년)</th>
-              <th>평생 패스 (30,000원)</th>
+              <th>무료 유저 (유입·활성화용)</th>
+              <th>유료 유저 (연간 8,000원 / 평생 30,000원)</th>
             </tr>
           </thead>
           <tbody>
             <tr>
-              <td>핵심 플래너</td>
-              <td>트랙 1개, 1·2차 과목 타이머, 월/주(5칸)/일 기본 계획</td>
-              <td>전체 기능 무제한 (멀티 트랙, 미완료 자동 이월, 회독 역산 등)</td>
-              <td>연간 패스와 동일 (<strong>영구 소장</strong>)</td>
+              <td>핵심 기능</td>
+              <td>· 공부 기록·타이머 무제한<br />· <strong>커뮤니티 글·댓글 작성 전면 무료</strong><br />· 기본 커리큘럼(트랙) 이용</td>
+              <td>무료 기능 전체 포함 +<br />· <strong>앱 내 광고 전면 제거</strong> (가장 기본)</td>
             </tr>
             <tr>
-              <td>주간 Top 10 랭킹</td>
-              <td>기본 열람 (1개 과목 / 내 순위)</td>
-              <td>전 과목 Top 10 &amp; 상위권 익명 패턴 비교</td>
-              <td>연간 패스와 동일</td>
+              <td>커스터마이징</td>
+              <td>· 기본 테마 2종<br />· 커스텀 트랙(나만의 커리큘럼) 2개 생성 제한</td>
+              <td>· <strong>커스텀 트랙 무제한 생성</strong><br />· 프리미엄 테마 / 다크모드 / 닉네임 꾸미기 뱃지</td>
             </tr>
             <tr>
-              <td>데이터 저장 / 분석</td>
-              <td>최근 7~30일 기록, 단일 기기</td>
-              <td>무제한 기록, 기기 간 실시간 클라우드 동기화, 과목별 편식·AI 분석</td>
-              <td>연간 패스와 동일</td>
+              <td>통계·데이터</td>
+              <td>· 오늘 / 최근 7일 공부 통계만 열람</td>
+              <td>· <strong>월간·연간 전체 누적 통계 &amp; 과목별 집중도 분석</strong><br />· 공부 기록 CSV 리포트 내보내기</td>
             </tr>
             <tr>
-              <td>커뮤니티</td>
-              <td><strong>열람(읽기) 가능</strong><br /><span style="font-size:11px; color:var(--accent);">🎉 오픈 3개월(~2027.03.28) 글·댓글 무료 개방 중</span></td>
-              <td><strong>글쓰기(질문·인증·후기) 권한 개방</strong></td>
-              <td><strong>글쓰기 + 평생 회원 전용 배지 등</strong></td>
+              <td>소셜·편의</td>
+              <td>· 기본 스터디 그룹 1개 참여</td>
+              <td>· <strong>비공개 / 소수 정예 스터디 방 생성</strong><br />· 실시간 알림 / D-Day 위젯 커스텀</td>
             </tr>
           </tbody>
         </table>
@@ -814,6 +809,8 @@
     if (window.ExamLog.Firebase) {
       window.ExamLog.Firebase.init();
     }
+    const savedTheme = (window.ExamLog.Store.getState().profile && window.ExamLog.Store.getState().profile.theme) || 'crimson';
+    document.documentElement.setAttribute('data-theme', savedTheme);
     if (window.ExamLog.Auth) {
       window.ExamLog.Auth.initAuthListener();
     }

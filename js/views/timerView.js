@@ -3,7 +3,72 @@
 
   window.ExamLog = window.ExamLog || {};
 
-  let statsPeriod = 'today'; // 'today' | 'week'
+  let statsPeriod = 'today'; // 'today' | 'week7' | 'month' | 'year'
+
+  function getPeriodSubjectSeconds(period, todayKey, subjectId) {
+    const DateUtils = window.ExamLog.DateUtils;
+    const TimerEngine = window.ExamLog.TimerEngine;
+    const Store = window.ExamLog.Store;
+
+    if (period === 'today') {
+      return TimerEngine.getSubjectSecondsOnDate(todayKey, subjectId);
+    }
+    if (period === 'week7') {
+      let sum = 0;
+      for (let i = 0; i < 7; i++) {
+        sum += TimerEngine.getSubjectSecondsOnDate(DateUtils.addDays(todayKey, -i), subjectId);
+      }
+      return sum;
+    }
+
+    // Monthly / Yearly full cumulative stats across dailyRecords
+    const prefix = period === 'month' ? todayKey.slice(0, 7) : todayKey.slice(0, 4);
+    const records = Store.getState().dailyRecords || {};
+    let sum = 0;
+    const seenToday = new Set();
+    Object.keys(records).forEach((dKey) => {
+      if (dKey.startsWith(prefix)) {
+        seenToday.add(dKey);
+        sum += TimerEngine.getSubjectSecondsOnDate(dKey, subjectId);
+      }
+    });
+    if (!seenToday.has(todayKey) && todayKey.startsWith(prefix)) {
+      sum += TimerEngine.getSubjectSecondsOnDate(todayKey, subjectId);
+    }
+    return sum;
+  }
+
+  function exportStudyCsv(track, allTrackSubjects) {
+    const Store = window.ExamLog.Store;
+    const DateUtils = window.ExamLog.DateUtils;
+    const records = Store.getState().dailyRecords || {};
+    const subMap = new Map(allTrackSubjects.map((s) => [s.id, s.name]));
+    const rows = [['날짜', '트랙', '과목', '누적공부시간(분)', '목표시간(분)']];
+
+    Object.keys(records).sort().forEach((dKey) => {
+      const rec = records[dKey] || {};
+      const studied = rec.subjectStudiedSec || {};
+      const planned = rec.subjectPlannedMin || {};
+      const ids = new Set([...Object.keys(studied), ...Object.keys(planned)]);
+      ids.forEach((subId) => {
+        if (!subMap.has(subId)) return;
+        const mins = Math.round((studied[subId] || 0) / 60);
+        const plan = planned[subId] || 0;
+        if (mins > 0 || plan > 0) {
+          rows.push([dKey, track.name, subMap.get(subId), String(mins), String(plan)]);
+        }
+      });
+    });
+
+    const csvText = '\uFEFF' + rows.map((r) => r.map((v) => `"${String(v).replace(/"/g, '""')}"`).join(',')).join('\n');
+    const blob = new Blob([csvText], { type: 'text/csv;charset=utf-8;' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `my-godsaeng-report-${DateUtils.todayKey()}.csv`;
+    a.click();
+    URL.revokeObjectURL(url);
+  }
 
   function render(container) {
     const Store = window.ExamLog.Store;
@@ -199,8 +264,27 @@
       statsPeriodCtrl.addEventListener('click', (e) => {
         const btn = e.target.closest('[data-stats-period]');
         if (!btn) return;
-        statsPeriod = btn.dataset.statsPeriod;
+        const p = btn.dataset.statsPeriod;
+        if ((p === 'month' || p === 'year') && !Store.isPro()) {
+          window.ExamLog.App.openPricingModal();
+          window.ExamLog.App.showToast('월간·연간 전체 누적 통계는 유료 패스 전용입니다.');
+          return;
+        }
+        statsPeriod = p;
         render(container);
+      });
+    }
+
+    const csvBtn = container.querySelector('#exportCsvReportBtn');
+    if (csvBtn) {
+      csvBtn.addEventListener('click', () => {
+        if (!Store.isPro()) {
+          window.ExamLog.App.openPricingModal();
+          window.ExamLog.App.showToast('CSV 리포트 내보내기는 유료 패스 전용입니다.');
+          return;
+        }
+        exportStudyCsv(track, allTrackSubjects);
+        window.ExamLog.App.showToast('공부 기록 CSV 리포트를 다운로드했습니다.');
       });
     }
 
@@ -225,6 +309,11 @@
     const createCurBtn = container.querySelector('#timerCreateCurriculumBtn');
     if (createCurBtn) {
       createCurBtn.addEventListener('click', () => {
+        if (!Store.canCreateMoreCustomTracks()) {
+          window.ExamLog.App.openPricingModal();
+          window.ExamLog.App.showToast(`무료 회원은 나만의 커리큘럼을 최대 ${Store.FREE_CUSTOM_TRACK_LIMIT}개까지 생성할 수 있습니다.`);
+          return;
+        }
         window.ExamLog.App.openCustomTrackModal();
       });
     }
@@ -290,17 +379,27 @@
   }
 
   function renderSubjectStatsChart(track, allTrackSubjects, todayKey) {
+    const Store = window.ExamLog.Store;
     const DateUtils = window.ExamLog.DateUtils;
     const TimerEngine = window.ExamLog.TimerEngine;
     const { escapeHtml } = DateUtils;
-    const weekStart = DateUtils.getWeekStartKey(todayKey);
+    const isPro = Store.isPro();
+
+    if (!isPro && (statsPeriod === 'month' || statsPeriod === 'year')) {
+      statsPeriod = 'today';
+    }
 
     const items = allTrackSubjects.map((sub) => {
-      const sec = statsPeriod === 'week'
-        ? TimerEngine.getWeeklySubjectSeconds(weekStart, sub.id)
-        : TimerEngine.getSubjectSecondsOnDate(todayKey, sub.id);
+      const sec = getPeriodSubjectSeconds(statsPeriod, todayKey, sub.id);
       return { ...sub, sec };
     });
+
+    const periodLabels = {
+      today: '오늘 합계',
+      week7: '최근 7일 합계',
+      month: '이번 달 합계',
+      year: '올해 누적 합계'
+    };
 
     const totalSec = items.reduce((sum, i) => sum + i.sec, 0);
     const ranked = [...items].sort((a, b) => b.sec - a.sec);
@@ -339,14 +438,19 @@
 
     return `
       <section class="card stats-card" aria-label="과목별 공부시간 통계">
-        <div class="planner-card-head" style="flex-wrap:wrap;">
+        <div class="planner-card-head" style="flex-wrap:wrap; gap:10px;">
           <div>
             <h2 class="planner-card-title">과목별 공부시간 통계</h2>
-            <p class="section-subtitle">${escapeHtml(track.name)} 과목 비중과 최근 7일 누적 추이를 한눈에 확인하세요.</p>
+            <p class="section-subtitle">${escapeHtml(track.name)} 과목 비중과 최근 7일 누적 추이를 확인하세요.</p>
           </div>
-          <div class="seg-control" id="statsPeriodControl" style="padding:2px;">
-            <button type="button" class="seg-btn ${statsPeriod === 'today' ? 'active' : ''}" data-stats-period="today" style="padding:5px 12px; font-size:12px;">오늘</button>
-            <button type="button" class="seg-btn ${statsPeriod === 'week' ? 'active' : ''}" data-stats-period="week" style="padding:5px 12px; font-size:12px;">이번 주</button>
+          <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
+            <div class="seg-control" id="statsPeriodControl" style="padding:2px;">
+              <button type="button" class="seg-btn ${statsPeriod === 'today' ? 'active' : ''}" data-stats-period="today" style="padding:5px 10px; font-size:12px;">오늘</button>
+              <button type="button" class="seg-btn ${statsPeriod === 'week7' ? 'active' : ''}" data-stats-period="week7" style="padding:5px 10px; font-size:12px;">최근 7일</button>
+              <button type="button" class="seg-btn ${statsPeriod === 'month' ? 'active' : ''}" data-stats-period="month" style="padding:5px 10px; font-size:12px;">월간${isPro ? '' : ' 🔒'}</button>
+              <button type="button" class="seg-btn ${statsPeriod === 'year' ? 'active' : ''}" data-stats-period="year" style="padding:5px 10px; font-size:12px;">연간${isPro ? '' : ' 🔒'}</button>
+            </div>
+            <button type="button" class="btn btn-secondary btn-sm" id="exportCsvReportBtn">${isPro ? 'CSV 리포트' : '🔒 CSV 리포트'}</button>
           </div>
         </div>
 
@@ -357,7 +461,7 @@
               ${donutSegments}
             </svg>
             <div class="donut-center">
-              <span class="donut-center-label">${statsPeriod === 'week' ? '주간 합계' : '오늘 합계'}</span>
+              <span class="donut-center-label">${periodLabels[statsPeriod] || '합계'}</span>
               <span class="donut-center-val mono">${DateUtils.formatHMFromSec(totalSec)}</span>
             </div>
           </div>

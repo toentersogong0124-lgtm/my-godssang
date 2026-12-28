@@ -54,6 +54,72 @@
   --mobile-nav-h: 66px;
 }
 
+/* Free Theme 2: Warm Ivory Paper */
+:root[data-theme="paper"] {
+  --bg-base: #faf7f2;
+  --bg-surface: #ffffff;
+  --bg-elevated: #f3ede4;
+  --bg-hover: #e9e0d3;
+  --border: #e5dccf;
+  --border-strong: #d4c8b8;
+  --text-primary: #1c1917;
+  --text-secondary: #57534e;
+  --accent: #b91c1c;
+  --accent-light: #dc2626;
+  --accent-soft: #fef2f2;
+  --accent-border: #fecaca;
+}
+
+/* Pro Theme 3: Premium Dark Mode */
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --bg-base: #0b0d12;
+  --bg-surface: #141720;
+  --bg-elevated: #1c202c;
+  --bg-hover: #252a3a;
+  --bg-glass: rgba(20, 23, 32, 0.9);
+  --border: #262b3a;
+  --border-strong: #363d52;
+  --text-primary: #f3f4f6;
+  --text-secondary: #a1a8b8;
+  --text-muted: #6e7689;
+  --accent: #f43f5e;
+  --accent-light: #fb7185;
+  --accent-soft: rgba(244, 63, 94, 0.16);
+  --accent-border: rgba(244, 63, 94, 0.42);
+  --success-soft: rgba(16, 185, 129, 0.16);
+  --success-text: #6ee7b7;
+  --warning-soft: rgba(245, 158, 11, 0.16);
+  --warning-text: #fcd34d;
+  --danger-soft: rgba(244, 63, 94, 0.16);
+  --danger-text: #fda4af;
+}
+
+/* Pro Theme 4: Deep Midnight Navy */
+:root[data-theme="midnight"] {
+  color-scheme: dark;
+  --bg-base: #070d19;
+  --bg-surface: #0f172a;
+  --bg-elevated: #17233b;
+  --bg-hover: #1e2e4d;
+  --bg-glass: rgba(15, 23, 42, 0.92);
+  --border: #233352;
+  --border-strong: #334973;
+  --text-primary: #f1f5f9;
+  --text-secondary: #94a3b8;
+  --text-muted: #64748b;
+  --accent: #38bdf8;
+  --accent-light: #7dd3fc;
+  --accent-soft: rgba(56, 189, 248, 0.16);
+  --accent-border: rgba(56, 189, 248, 0.4);
+  --success-soft: rgba(16, 185, 129, 0.16);
+  --success-text: #6ee7b7;
+  --warning-soft: rgba(245, 158, 11, 0.16);
+  --warning-text: #fcd34d;
+  --danger-soft: rgba(244, 63, 94, 0.16);
+  --danger-text: #fda4af;
+}
+
 *,
 *::before,
 *::after {

@@ -234,10 +234,29 @@
 
       <div class="field-group">
         <div style="display:flex; align-items:center; justify-content:space-between; gap:8px; flex-wrap:wrap;">
-          <label class="field-label" style="margin:0;">트랙 &amp; 나만의 커리큘럼 ${Store.isPro() ? '(자유 전환 가능)' : '(무료: 1개 기본 · 나만의 커리큘럼 직접 생성 가능)'}</label>
+          <label class="field-label" style="margin:0;">테마 &amp; 닉네임 꾸미기 뱃지 ${Store.isPro() ? '(프리미엄 전체 개방)' : '(기본 테마 2종 무료 · 다크/뱃지 유료)'}</label>
+        </div>
+        <div class="chip-bar" id="settingsThemeChips">
+          <button type="button" class="chip ${(state.profile.theme || 'crimson') === 'crimson' ? 'active' : ''}" data-pick-theme="crimson">화이트 크림슨</button>
+          <button type="button" class="chip ${state.profile.theme === 'paper' ? 'active' : ''}" data-pick-theme="paper">아이보리 페이퍼</button>
+          <button type="button" class="chip ${state.profile.theme === 'dark' ? 'active' : ''} ${!Store.isPro() ? 'locked' : ''}" data-pick-theme="dark" data-pro-only="1">🌙 다크모드${Store.isPro() ? '' : ' 🔒'}</button>
+          <button type="button" class="chip ${state.profile.theme === 'midnight' ? 'active' : ''} ${!Store.isPro() ? 'locked' : ''}" data-pick-theme="midnight" data-pro-only="1">🌌 딥 미드나잇${Store.isPro() ? '' : ' 🔒'}</button>
+        </div>
+        <div class="chip-bar" id="settingsBadgeChips" style="margin-top:4px;">
+          <span style="font-size:11.5px; color:var(--text-muted);">꾸미기 뱃지:</span>
+          ${['', '⚡ 합격예정', '🔥 갓생마스터', '💎 집중장인', '👑 평생회원'].map((b) => `
+            <button type="button" class="chip ${(state.profile.customBadge || '') === b ? 'active' : ''} ${b && !Store.isPro() ? 'locked' : ''}" data-pick-badge="${escapeHtml(b)}" data-pro-only="${b ? '1' : '0'}" style="padding:4px 10px; font-size:11.5px;">
+              ${b ? `${escapeHtml(b)}${Store.isPro() ? '' : ' 🔒'}` : '없음'}
+            </button>
+          `).join('')}
+        </div>
+      </div>
+
+      <div class="field-group">
+        <div style="display:flex; align-items:center; justify-content:space-between; gap:8px; flex-wrap:wrap;">
+          <label class="field-label" style="margin:0;">트랙 &amp; 나만의 커리큘럼 (${Store.isPro() ? '커스텀 트랙 무제한' : `기본 트랙 자유 이용 · 커스텀 ${Store.getCustomTracks().length}/${Store.FREE_CUSTOM_TRACK_LIMIT}개`})</label>
           <div style="display:flex; gap:6px;">
             <button type="button" class="btn btn-primary btn-sm" id="settingsCreateCustomTrackBtn">+ 나만의 커리큘럼 만들기</button>
-            ${!Store.isPro() ? '<button type="button" class="btn btn-secondary btn-sm" id="settingsUpgradeTrackBtn">패스 보기</button>' : ''}
           </div>
         </div>
         <div class="track-grid" id="settingsTrackGrid">
@@ -247,7 +266,6 @@
                 <span>${escapeHtml(t.name)}</span>
                 <div style="display:flex; align-items:center; gap:4px;">
                   ${t.isCustomTrack ? `<span class="badge badge-indigo" style="font-size:10px;">직접생성</span><button type="button" class="btn btn-danger btn-sm" data-del-custom-track="${t.id}" style="padding:1px 6px; font-size:11px;" title="커리큘럼 삭제">×</button>` : ''}
-                  ${!t.isCustomTrack && !Store.isPro() && t.id !== currentTrack.id ? '<span style="font-size:11px; color:var(--text-muted);">🔒</span>' : ''}
                 </div>
               </div>
               <div class="track-option-desc" style="font-size:11.5px;">${escapeHtml(t.description)}</div>
@@ -418,18 +436,44 @@
       });
     }
 
+    body.querySelector('#settingsThemeChips').addEventListener('click', (e) => {
+      const btn = e.target.closest('[data-pick-theme]');
+      if (!btn) return;
+      if (btn.dataset.proOnly === '1' && !Store.isPro()) {
+        document.getElementById('settingsModal').classList.remove('open');
+        window.ExamLog.App.openPricingModal();
+        window.ExamLog.App.showToast('프리미엄 테마·다크모드는 유료 패스 전용입니다.');
+        return;
+      }
+      Store.setTheme(btn.dataset.pickTheme);
+      renderSettingsModal();
+      window.ExamLog.App.showToast('테마가 적용되었습니다.');
+    });
+
+    body.querySelector('#settingsBadgeChips').addEventListener('click', (e) => {
+      const btn = e.target.closest('[data-pick-badge]');
+      if (!btn) return;
+      if (btn.dataset.proOnly === '1' && !Store.isPro()) {
+        document.getElementById('settingsModal').classList.remove('open');
+        window.ExamLog.App.openPricingModal();
+        window.ExamLog.App.showToast('닉네임 꾸미기 뱃지는 유료 패스 전용입니다.');
+        return;
+      }
+      Store.setCustomBadge(btn.dataset.pickBadge);
+      renderSettingsModal();
+      window.ExamLog.App.showToast('닉네임 꾸미기 뱃지가 반영되었습니다.');
+    });
+
     body.querySelector('#settingsCreateCustomTrackBtn').addEventListener('click', () => {
+      if (!Store.canCreateMoreCustomTracks()) {
+        document.getElementById('settingsModal').classList.remove('open');
+        window.ExamLog.App.openPricingModal();
+        window.ExamLog.App.showToast(`무료 회원은 나만의 커리큘럼을 최대 ${Store.FREE_CUSTOM_TRACK_LIMIT}개까지 만들 수 있습니다.`);
+        return;
+      }
       document.getElementById('settingsModal').classList.remove('open');
       window.ExamLog.App.openCustomTrackModal();
     });
-
-    const upgradeTrackBtn = body.querySelector('#settingsUpgradeTrackBtn');
-    if (upgradeTrackBtn) {
-      upgradeTrackBtn.addEventListener('click', () => {
-        document.getElementById('settingsModal').classList.remove('open');
-        window.ExamLog.App.openPricingModal();
-      });
-    }
 
     body.querySelector('#settingsTrackGrid').addEventListener('click', (e) => {
       const delCustomBtn = e.target.closest('[data-del-custom-track]');
@@ -448,14 +492,6 @@
       if (nextTrack === state.profile.trackId) return;
 
       const targetObj = Tracks.getTrack(nextTrack);
-      if (!Store.isPro() && !targetObj.isCustomTrack) {
-        document.getElementById('settingsModal').classList.remove('open');
-        window.ExamLog.App.openPricingModal();
-        window.ExamLog.App.showToast('멀티 트랙 전환은 연간/평생 패스에서 지원됩니다.');
-        return;
-      }
-
-      // Save & stop active timer before switching tracks
       if (state.activeTimer) {
         window.ExamLog.TimerEngine.stop();
       }
