@@ -254,9 +254,9 @@
 
       <div class="field-group">
         <div style="display:flex; align-items:center; justify-content:space-between; gap:8px; flex-wrap:wrap;">
-          <label class="field-label" style="margin:0;">트랙 변경 &amp; 나만의 커리큘럼 (${Store.isPro() ? '기본 트랙 자유 변경 · 커스텀 무제한' : `기본 트랙 언제든 변경 가능 · 커스텀 ${Store.getCustomTracks().length}/${Store.FREE_CUSTOM_TRACK_LIMIT}개`})</label>
+          <label class="field-label" style="margin:0;">트랙 변경 &amp; 나만의 커리큘럼 (${Store.isPro() ? '기본 트랙 자유 변경 · 커스텀 무제한' : `기본 트랙 자유 변경 · 내 커리큘럼 ${Store.getCustomTracks().length}/${Store.FREE_CUSTOM_TRACK_LIMIT}개 (수정·삭제 자유)`})</label>
           <div style="display:flex; gap:6px;">
-            <button type="button" class="btn btn-primary btn-sm" id="settingsCreateCustomTrackBtn">+ 나만의 커리큘럼 만들기</button>
+            <button type="button" class="btn btn-primary btn-sm" id="settingsCreateCustomTrackBtn">${!Store.canCreateMoreCustomTracks() ? '✎ 내 커리큘럼 수정·변경' : '+ 나만의 커리큘럼 만들기'}</button>
           </div>
         </div>
         <div class="track-grid" id="settingsTrackGrid">
@@ -466,10 +466,12 @@
 
     body.querySelector('#settingsCreateCustomTrackBtn').addEventListener('click', () => {
       if (!Store.canCreateMoreCustomTracks()) {
-        document.getElementById('settingsModal').classList.remove('open');
-        window.ExamLog.App.openPricingModal();
-        window.ExamLog.App.showToast(`무료 회원은 나만의 커리큘럼을 최대 ${Store.FREE_CUSTOM_TRACK_LIMIT}개까지 만들 수 있습니다.`);
-        return;
+        const existing = Store.getCustomTracks()[0];
+        if (existing) {
+          window.ExamLog.App.openCustomTrackModal(existing.id);
+          window.ExamLog.App.showToast('기존 커리큘럼을 수정하거나 삭제 후 새로 만들 수 있습니다.');
+          return;
+        }
       }
       document.getElementById('settingsModal').classList.remove('open');
       window.ExamLog.App.openCustomTrackModal();
@@ -480,13 +482,7 @@
       if (editCustomBtn) {
         e.stopPropagation();
         const cid = editCustomBtn.dataset.editCustomTrack;
-        const target = Tracks.getTrack(cid);
-        const nextName = prompt('커리큘럼 이름을 수정하세요:', target ? target.name : '');
-        if (nextName && nextName.trim()) {
-          Store.updateCustomTrack(cid, { name: nextName });
-          renderSettingsModal();
-          window.ExamLog.App.showToast('커리큘럼 이름을 수정했습니다.');
-        }
+        window.ExamLog.App.openCustomTrackModal(cid);
         return;
       }
 

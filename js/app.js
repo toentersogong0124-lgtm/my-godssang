@@ -137,8 +137,15 @@
     const body = document.getElementById('pricingModalBody');
     const Store = window.ExamLog.Store;
     const tier = Store.getTier();
+    const isAdmin = Store.isAdmin();
 
     body.innerHTML = `
+      ${isAdmin ? `
+        <div class="guard-notice-box" style="margin-bottom:2px; border-color:var(--accent-border); background:var(--accent-soft); color:var(--text-primary);">
+          <strong>🛡️ 최고 관리자 계정 자동 개방 중</strong><br />
+          관리자 계정은 결제 없이 <strong>커뮤니티 글·댓글 작성·삭제, 회원 관리, 무제한 커스텀 트랙, 다크모드, 전체 통계</strong> 등 모든 기능을 무료로 바로 사용할 수 있습니다.
+        </div>
+      ` : ''}
       <div class="pricing-grid">
         <div class="pricing-card ${tier === 'free' ? 'is-current' : ''}">
           <div>
@@ -312,13 +319,52 @@
     openModal('ddayModal');
   }
 
-  function openCustomTrackModal() {
-    document.getElementById('ctNameInput').value = '';
-    document.getElementById('ctSubjectsInput').value = '';
-    document.getElementById('ctStagesInput').value = '';
-    document.getElementById('ctDescInput').value = '';
+  function openCustomTrackModal(editTrackId) {
+    const Store = window.ExamLog.Store;
+    const existing = editTrackId
+      ? Store.getCustomTracks().find((t) => t.id === editTrackId)
+      : null;
+
+    const titleEl = document.getElementById('customTrackModalTitle');
+    const helperEl = document.getElementById('ctHelperNotice');
+    const editIdEl = document.getElementById('ctEditIdInput');
+    const nameEl = document.getElementById('ctNameInput');
+    const subsEl = document.getElementById('ctSubjectsInput');
+    const stagesEl = document.getElementById('ctStagesInput');
+    const descEl = document.getElementById('ctDescInput');
+    const delBtn = document.getElementById('ctDeleteBtn');
+    const submitBtn = document.getElementById('ctSubmitBtn');
+
+    if (existing) {
+      const stageList = Array.isArray(existing.stages) ? existing.stages : [];
+      const firstBucket = existing.hasStages && stageList[0] ? stageList[0].id : 'all';
+      const subNames = ((existing.subjects && existing.subjects[firstBucket]) || []).map((s) => s.name);
+
+      titleEl.textContent = '내 커리큘럼 수정 · 변경';
+      helperEl.innerHTML = Store.isPro()
+        ? '커리큘럼 이름, 과목 목록, 세부 분류를 자유롭게 수정하거나 삭제할 수 있습니다.'
+        : '무료 회원은 나만의 커리큘럼을 <strong>1개</strong> 운영할 수 있으며, 잘못 만들었거나 바꾸고 싶을 때 여기서 <strong>이름·과목·분류를 언제든 무료로 수정하거나 삭제</strong>할 수 있습니다.';
+      editIdEl.value = existing.id;
+      nameEl.value = existing.name || '';
+      subsEl.value = subNames.join(', ');
+      stagesEl.value = stageList.map((st) => st.label).join(', ');
+      descEl.value = existing.description || '';
+      delBtn.style.display = 'inline-flex';
+      submitBtn.textContent = '변경 사항 저장';
+    } else {
+      titleEl.textContent = '나만의 커리큘럼 만들기';
+      helperEl.textContent = '기본 제공 트랙 외에 내가 준비하는 시험·자격증·프로젝트 커리큘럼을 직접 만들어 타이머·플래너·랭킹·커뮤니티를 바로 사용할 수 있습니다.';
+      editIdEl.value = '';
+      nameEl.value = '';
+      subsEl.value = '';
+      stagesEl.value = '';
+      descEl.value = '';
+      delBtn.style.display = 'none';
+      submitBtn.textContent = '커리큘럼 생성 & 시작';
+    }
+
     openModal('customTrackModal');
-    setTimeout(() => document.getElementById('ctNameInput').focus(), 40);
+    setTimeout(() => nameEl.focus(), 40);
   }
 
   let ttSelectedColor = 'crimson';
@@ -592,22 +638,53 @@
     document.getElementById('headerTrackBtn').addEventListener('click', openSettingsModal);
     document.getElementById('openSettingsBtn').addEventListener('click', openSettingsModal);
 
-    // Custom curriculum creator form
+    // Custom curriculum creator / editor form
     document.getElementById('customTrackForm').addEventListener('submit', (e) => {
       e.preventDefault();
+      const editId = document.getElementById('ctEditIdInput').value.trim();
       const name = document.getElementById('ctNameInput').value.trim();
       if (!name) return;
-      const created = window.ExamLog.Store.createCustomTrack({
+
+      const payload = {
         name,
         subjectNames: document.getElementById('ctSubjectsInput').value,
         stageNames: document.getElementById('ctStagesInput').value,
         description: document.getElementById('ctDescInput').value
-      });
+      };
+
+      if (editId) {
+        const updated = window.ExamLog.Store.updateCustomTrack(editId, payload);
+        if (updated) {
+          closeModal('customTrackModal');
+          if (document.getElementById('settingsModal').classList.contains('open')) {
+            window.ExamLog.OnboardingView.renderSettingsModal();
+          }
+          showToast(`'${updated.name}' 커리큘럼을 수정했습니다!`);
+        }
+        return;
+      }
+
+      const created = window.ExamLog.Store.createCustomTrack(payload);
       if (created) {
         closeModal('customTrackModal');
         document.getElementById('onboardingOverlay').classList.remove('open');
+        if (document.getElementById('settingsModal').classList.contains('open')) {
+          window.ExamLog.OnboardingView.renderSettingsModal();
+        }
         showToast(`'${created.name}' 나만의 커리큘럼이 생성되었습니다!`);
       }
+    });
+
+    document.getElementById('ctDeleteBtn').addEventListener('click', () => {
+      const editId = document.getElementById('ctEditIdInput').value.trim();
+      if (!editId) return;
+      if (!confirm('이 나만의 커리큘럼을 삭제할까요? 삭제 후 새 커리큘럼을 다시 만들 수 있습니다.')) return;
+      window.ExamLog.Store.deleteCustomTrack(editId);
+      closeModal('customTrackModal');
+      if (document.getElementById('settingsModal').classList.contains('open')) {
+        window.ExamLog.OnboardingView.renderSettingsModal();
+      }
+      showToast('커리큘럼을 삭제했습니다. 새 커리큘럼을 만들 수 있습니다.');
     });
 
     // Quick plan edit modal
@@ -803,7 +880,15 @@
     };
 
     if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost')) {
-      navigator.serviceWorker.register('./sw.js').catch(() => {});
+      let swRefreshing = false;
+      navigator.serviceWorker.addEventListener('controllerchange', () => {
+        if (swRefreshing) return;
+        swRefreshing = true;
+        window.location.reload();
+      });
+      navigator.serviceWorker.register('./sw.js?v=20261228c').then((reg) => {
+        reg.update().catch(() => {});
+      }).catch(() => {});
     }
 
     if (window.ExamLog.Firebase) {

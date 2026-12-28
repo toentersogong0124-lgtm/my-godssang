@@ -13,9 +13,9 @@
   <title>나의 GOD生 — 전문직·편입·대학생 공부시간 타이머 &amp; 플래너</title>
   <link rel="preconnect" href="https://cdn.jsdelivr.net" />
   <link href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard/dist/web/static/pretendard.css" rel="stylesheet" />
-  <link rel="stylesheet" href="css/tokens.css" />
-  <link rel="stylesheet" href="css/layout.css" />
-  <link rel="stylesheet" href="css/views.css" />
+  <link rel="stylesheet" href="css/tokens.css?v=20261228c" />
+  <link rel="stylesheet" href="css/layout.css?v=20261228c" />
+  <link rel="stylesheet" href="css/views.css?v=20261228c" />
 </head>
 <body>
   <div class="app-shell">
@@ -40,9 +40,10 @@
             <span class="dday-header-title" id="headerDdayTitle">목표 시험일</span>
           </button>
           <button class="plan-pill" id="headerPlanBtn" type="button" title="요금제 및 권한 확인">무료</button>
-          <button class="track-pill" id="headerTrackBtn" type="button" title="트랙 및 설정 변경">
+          <button class="track-pill" id="headerTrackBtn" type="button" title="트랙 변경 및 설정">
             <span class="track-pill-dot"></span>
             <span id="headerTrackLabel">트랙 선택</span>
+            <span style="font-size:10px; opacity:0.65;">▾</span>
           </button>
           <button class="header-avatar-btn" id="openSettingsBtn" type="button" title="프로필 및 설정" aria-label="프로필 및 설정">
             <span id="headerAvatarMount">⚙</span>
@@ -173,7 +174,8 @@
       </div>
       <form id="customTrackForm">
         <div class="modal-body">
-          <p style="font-size:12.5px; color:var(--text-secondary); line-height:1.5;">
+          <input type="hidden" id="ctEditIdInput" value="" />
+          <p id="ctHelperNotice" style="font-size:12.5px; color:var(--text-secondary); line-height:1.5;">
             기본 제공 트랙 외에 내가 준비하는 시험·자격증·프로젝트 커리큘럼을 직접 만들어 타이머·플래너·랭킹·커뮤니티를 바로 사용할 수 있습니다.
           </p>
 
@@ -197,9 +199,12 @@
             <input type="text" class="input" id="ctDescInput" placeholder="예: 2027 동차 합격 목표 커리큘럼" maxlength="70" />
           </div>
         </div>
-        <div class="modal-footer">
-          <button type="button" class="btn btn-secondary" data-close-modal="customTrackModal">취소</button>
-          <button type="submit" class="btn btn-primary">커리큘럼 생성 &amp; 시작</button>
+        <div class="modal-footer" style="justify-content:space-between;">
+          <button type="button" class="btn btn-danger btn-sm" id="ctDeleteBtn" style="display:none;">커리큘럼 삭제</button>
+          <div style="display:flex; gap:8px; margin-left:auto;">
+            <button type="button" class="btn btn-secondary" data-close-modal="customTrackModal">취소</button>
+            <button type="submit" class="btn btn-primary" id="ctSubmitBtn">커리큘럼 생성 &amp; 시작</button>
+          </div>
         </div>
       </form>
     </div>
@@ -318,20 +323,20 @@
   <script defer src="https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore-compat.js"></script>
 
   <!-- SCRIPTS (defer order guarantees file:// compatibility without CORS issues) -->
-  <script defer src="js/data/tracks.js"></script>
-  <script defer src="js/data/mockRankings.js"></script>
-  <script defer src="js/data/mockCommunity.js"></script>
-  <script defer src="js/core/dateUtils.js"></script>
-  <script defer src="js/core/firebase.js"></script>
-  <script defer src="js/core/store.js"></script>
-  <script defer src="js/core/auth.js"></script>
-  <script defer src="js/core/timerEngine.js"></script>
-  <script defer src="js/views/landingView.js"></script>
-  <script defer src="js/views/onboardingView.js"></script>
-  <script defer src="js/views/timerView.js"></script>
-  <script defer src="js/views/plannerView.js"></script>
-  <script defer src="js/views/rankingView.js"></script>
-  <script defer src="js/views/communityView.js"></script>
-  <script defer src="js/app.js"></script>
+  <script defer src="js/data/tracks.js?v=20261228c"></script>
+  <script defer src="js/data/mockRankings.js?v=20261228c"></script>
+  <script defer src="js/data/mockCommunity.js?v=20261228c"></script>
+  <script defer src="js/core/dateUtils.js?v=20261228c"></script>
+  <script defer src="js/core/firebase.js?v=20261228c"></script>
+  <script defer src="js/core/store.js?v=20261228c"></script>
+  <script defer src="js/core/auth.js?v=20261228c"></script>
+  <script defer src="js/core/timerEngine.js?v=20261228c"></script>
+  <script defer src="js/views/landingView.js?v=20261228c"></script>
+  <script defer src="js/views/onboardingView.js?v=20261228c"></script>
+  <script defer src="js/views/timerView.js?v=20261228c"></script>
+  <script defer src="js/views/plannerView.js?v=20261228c"></script>
+  <script defer src="js/views/rankingView.js?v=20261228c"></script>
+  <script defer src="js/views/communityView.js?v=20261228c"></script>
+  <script defer src="js/app.js?v=20261228c"></script>
 </body>
 </html>

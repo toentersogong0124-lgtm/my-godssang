@@ -350,18 +350,75 @@
     return newTrack;
   }
 
-  function updateCustomTrack(trackId, { name, description }) {
-    if (!Array.isArray(state.customTracks)) return;
+  function updateCustomTrack(trackId, { name, description, stageNames, subjectNames }) {
+    if (!Array.isArray(state.customTracks)) return null;
     const item = state.customTracks.find((t) => t.id === trackId);
-    if (!item) return;
-    if (name && name.trim()) {
-      item.name = name.trim();
-      item.shortName = name.trim().slice(0, 8);
-    }
-    if (typeof description === 'string') {
+    if (!item) return null;
+
+    const colors = ['#e11d48', '#0284c7', '#059669', '#d97706', '#7c3aed', '#111318', '#0d9488', '#db2777'];
+    const cleanName = (name && name.trim()) ? name.trim() : item.name;
+    item.name = cleanName;
+    item.shortName = cleanName.slice(0, 8);
+
+    if (typeof stageNames === 'string' || typeof subjectNames === 'string') {
+      // Collect existing subject IDs by name so prior study seconds stay linked
+      const existingByName = new Map();
+      Object.values(item.subjects || {}).forEach((arr) => {
+        if (Array.isArray(arr)) {
+          arr.forEach((s) => existingByName.set(s.name, s));
+        }
+      });
+
+      const parsedStages = typeof stageNames === 'string'
+        ? stageNames.split(',').map((s) => s.trim()).filter(Boolean).slice(0, 5)
+        : (item.stages || []).map((st) => st.label);
+
+      const parsedSubjects = typeof subjectNames === 'string'
+        ? subjectNames.split(',').map((s) => s.trim()).filter(Boolean).slice(0, 15)
+        : Array.from(existingByName.keys());
+
+      const hasStages = parsedStages.length > 0;
+      const stages = hasStages
+        ? parsedStages.map((label, idx) => ({ id: `st_${idx}`, label, shortLabel: label.slice(0, 8) }))
+        : [];
+
+      const makeSub = (subName, fallbackId, idx) => {
+        const prev = existingByName.get(subName);
+        if (prev) return { ...prev, name: subName };
+        return { id: fallbackId, name: subName, color: colors[idx % colors.length] };
+      };
+
+      const subjects = {};
+      if (hasStages) {
+        stages.forEach((st, stIdx) => {
+          subjects[st.id] = stIdx === 0
+            ? (parsedSubjects.length > 0
+                ? parsedSubjects.map((subName, idx) => makeSub(subName, `${trackId}_${st.id}_${idx}`, idx))
+                : [makeSub(`${cleanName} 기본 공부`, `${trackId}_${st.id}_0`, 0)])
+            : [makeSub(`${st.label} 공부`, `${trackId}_${st.id}_0`, stIdx + 1)];
+        });
+      } else {
+        subjects.all = parsedSubjects.length > 0
+          ? parsedSubjects.map((subName, idx) => makeSub(subName, `${trackId}_sub_${idx}`, idx))
+          : [makeSub(`${cleanName} 집중 공부`, `${trackId}_sub_0`, 0)];
+      }
+
+      item.hasStages = hasStages;
+      item.stages = stages;
+      item.subjects = subjects;
+
+      if (state.profile.trackId === trackId) {
+        state.profile.activeExamStage = hasStages ? stages[0].id : 'all';
+      }
+      if (typeof description === 'string') {
+        item.description = description.trim() || (parsedSubjects.length > 0 ? parsedSubjects.slice(0, 4).join(' · ') : '직접 만든 나만의 커리큘럼');
+      }
+    } else if (typeof description === 'string') {
       item.description = description.trim() || item.description;
     }
+
     save(true);
+    return item;
   }
 
   function deleteCustomTrack(trackId) {

@@ -256,7 +256,7 @@
                     `).join('')}
 
                     <form class="comment-form" data-comment-form="${post.id}" data-is-seed="${isSeedPost ? '1' : '0'}">
-                      <input type="text" class="input" placeholder="댓글을 입력하고 Enter..." maxlength="200" required style="padding:7px 10px; font-size:13px;" />
+                      <input type="text" class="input" placeholder="${isAdmin ? '🛡️ 관리자 권한으로 댓글을 입력하고 Enter...' : '댓글을 입력하고 Enter...'}" maxlength="200" required style="padding:7px 10px; font-size:13px;" />
                       <button type="submit" class="btn btn-secondary btn-sm">등록</button>
                     </form>
                   </div>
@@ -496,13 +496,15 @@
             text
           });
           input.value = '';
-        } catch {
-          window.ExamLog.App.showToast('댓글 저장에 실패했습니다.');
+          window.ExamLog.App.showToast('댓글이 등록되었습니다.');
+        } catch (err) {
+          window.ExamLog.App.showToast(`댓글 저장 실패: ${(err && err.message) || 'Firestore 규칙을 확인해 주세요.'}`);
         }
         return;
       }
 
       Store.CommunityAPI.addComment(viewingTrackId, postId, text);
+      window.ExamLog.App.showToast('댓글이 등록되었습니다.');
     });
   }
 

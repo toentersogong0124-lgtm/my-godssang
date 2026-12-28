@@ -195,7 +195,8 @@
         </div>
 
         <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
-          <button type="button" class="btn btn-secondary btn-sm" id="timerCreateCurriculumBtn">+ 나만의 커리큘럼</button>
+          <button type="button" class="btn btn-secondary btn-sm" id="timerSwitchTrackBtn">⇄ 트랙 변경</button>
+          <button type="button" class="btn btn-secondary btn-sm" id="timerCreateCurriculumBtn">${!Store.canCreateMoreCustomTracks() ? '✎ 내 커리큘럼 변경' : '+ 나만의 커리큘럼'}</button>
           <button type="button" class="btn btn-secondary btn-sm" id="timerManageSubjectsBtn">${track.noFixedSubjects ? '+ 선택 과목 추가' : '+ 과목 추가 / 편집'}</button>
         </div>
       </div>
@@ -306,13 +307,23 @@
       });
     }
 
+    const switchTrackBtn = container.querySelector('#timerSwitchTrackBtn');
+    if (switchTrackBtn) {
+      switchTrackBtn.addEventListener('click', () => {
+        window.ExamLog.App.openSettingsModal();
+      });
+    }
+
     const createCurBtn = container.querySelector('#timerCreateCurriculumBtn');
     if (createCurBtn) {
       createCurBtn.addEventListener('click', () => {
         if (!Store.canCreateMoreCustomTracks()) {
-          window.ExamLog.App.openPricingModal();
-          window.ExamLog.App.showToast(`무료 회원은 나만의 커리큘럼을 최대 ${Store.FREE_CUSTOM_TRACK_LIMIT}개까지 생성할 수 있습니다.`);
-          return;
+          const existing = Store.getCustomTracks()[0];
+          if (existing) {
+            window.ExamLog.App.openCustomTrackModal(existing.id);
+            window.ExamLog.App.showToast('무료 회원은 1개의 커리큘럼을 수정·삭제 후 변경할 수 있습니다.');
+            return;
+          }
         }
         window.ExamLog.App.openCustomTrackModal();
       });

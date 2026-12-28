@@ -69,6 +69,9 @@
             name: user.name,
             photoURL: user.photoURL
           });
+        } else {
+          // Always re-notify listeners once Firebase currentUser is ready (syncs admin & cloud status)
+          Store.save(true);
         }
       } else if (state.auth && state.auth.signedIn && state.auth.uid) {
         currentBanInfo = null;

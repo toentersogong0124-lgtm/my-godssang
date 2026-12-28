@@ -1,33 +1,6 @@
-const CACHE_NAME = 'my-godsaeng-v2';
-const STATIC_ASSETS = [
-  './',
-  './index.html',
-  './manifest.json',
-  './assets/icon.svg',
-  './css/tokens.css',
-  './css/layout.css',
-  './css/views.css',
-  './js/data/tracks.js',
-  './js/data/mockRankings.js',
-  './js/data/mockCommunity.js',
-  './js/core/dateUtils.js',
-  './js/core/firebase.js',
-  './js/core/store.js',
-  './js/core/auth.js',
-  './js/core/timerEngine.js',
-  './js/views/landingView.js',
-  './js/views/onboardingView.js',
-  './js/views/timerView.js',
-  './js/views/plannerView.js',
-  './js/views/rankingView.js',
-  './js/views/communityView.js',
-  './js/app.js'
-];
+const CACHE_NAME = 'my-godsaeng-v4';
 
-self.addEventListener('install', (event) => {
-  event.waitUntil(
-    caches.open(CACHE_NAME).then((cache) => cache.addAll(STATIC_ASSETS)).catch(() => {})
-  );
+self.addEventListener('install', () => {
   self.skipWaiting();
 });
 
@@ -42,8 +15,12 @@ self.addEventListener('activate', (event) => {
 
 self.addEventListener('fetch', (event) => {
   if (event.request.method !== 'GET') return;
+  const url = new URL(event.request.url);
+  if (url.origin !== self.location.origin) return;
+
+  // Always network-first (bypassing stale HTTP cache) so deployments appear immediately
   event.respondWith(
-    fetch(event.request)
+    fetch(event.request, { cache: 'no-cache' })
       .then((res) => {
         if (res && res.status === 200 && res.type === 'basic') {
           const clone = res.clone();
