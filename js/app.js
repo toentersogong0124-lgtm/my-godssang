@@ -268,16 +268,19 @@
   }
 
   function renderLegalModal(tab) {
-    const active = tab === 'terms' ? 'terms' : 'privacy';
+    const active = tab === 'terms' ? 'terms' : (tab === 'refund' ? 'refund' : 'privacy');
     const body = document.getElementById('legalModalBody');
     const titleEl = document.getElementById('legalModalTitle');
     if (!body) return;
 
-    titleEl.textContent = active === 'terms' ? '서비스 이용약관' : '개인정보 처리방침';
+    titleEl.textContent = active === 'terms'
+      ? '서비스 이용약관'
+      : (active === 'refund' ? '결제 및 환불 정책' : '개인정보 처리방침');
 
     body.innerHTML = `
       <div class="seg-control" id="legalTabControl" style="align-self:flex-start;">
         <button type="button" class="seg-btn ${active === 'terms' ? 'active' : ''}" data-legal-tab="terms">서비스 이용약관</button>
+        <button type="button" class="seg-btn ${active === 'refund' ? 'active' : ''}" data-legal-tab="refund">결제·환불 정책</button>
         <button type="button" class="seg-btn ${active === 'privacy' ? 'active' : ''}" data-legal-tab="privacy">개인정보 처리방침</button>
       </div>
 
@@ -296,11 +299,52 @@
             <li>욕설·비방·정치적 선동·도배·음란물·광고 스팸·타인 권리 침해 게시물은 비공개 대기 후 삭제되거나 회원 자격이 제한될 수 있습니다.</li>
           </ul>
 
-          <h3>제4조 (서비스 변경 및 면책)</h3>
+          <h3>제4조 (유료 서비스 결제 및 환불)</h3>
+          <ul>
+            <li>유료 패스(연간 패스·평생 패스)는 글로벌 결제 플랫폼 Creem(크림)을 통해 결제되며, 결제 완료 즉시 유료 기능이 계정에 적용됩니다.</li>
+            <li><strong>결제일로부터 7일 이내 환불:</strong> 회원은 「전자상거래 등에서의 소비자보호에 관한 법률」에 따라 결제일로부터 <strong>7일 이내</strong>에 환불(청약철회)을 요청할 수 있으며, 요청 확인 시 결제 금액 전액을 환불합니다.</li>
+            <li><strong>7일 경과 후 환불 제한:</strong> 결제일로부터 7일이 경과한 경우에는 즉시 개방되는 디지털 유료 서비스의 특성상 단순 변심에 의한 환불이 제한됩니다. 다만 서비스의 중대한 장애·오류 등 운영자 귀책사유가 있거나 관련 법령상 환불 사유에 해당하는 경우에는 예외적으로 환불을 진행합니다.</li>
+            <li><strong>환불 신청 및 처리:</strong> 결제 계정 이메일과 주문 정보를 기재해 <strong>toentersogong0124@gmail.com</strong> 으로 요청하시면 확인 후 영업일 기준 3~5일 이내에 원 결제수단(Creem)으로 환불되며, 환불 완료 시 유료 패스 권한은 무료 플랜으로 전환됩니다.</li>
+          </ul>
+
+          <h3>제5조 (서비스 변경 및 면책)</h3>
           <p>운영자는 더 나은 학습 경험을 위해 기능을 개선·변경할 수 있으며, 안정적인 학습 기록 보관과 서비스 운영을 위해 지속적으로 관리합니다.</p>
 
-          <h3>제5조 (문의처)</h3>
+          <h3>제6조 (문의처)</h3>
           <p>서비스 이용 관련 문의·오류 제보·건의사항은 언제든 <strong>toentersogong0124@gmail.com</strong> 으로 메일 보내주세요.</p>
+        </div>
+      ` : (active === 'refund' ? `
+        <div class="legal-doc-body">
+          <div class="guard-notice-box" style="margin-bottom:4px;">
+            <strong>💳 핵심 환불 약정 — 결제일로부터 7일 이내 전액 환불</strong><br />
+            「나의 GOD生」 유료 패스(연간 패스·평생 패스)는 <strong>결제일로부터 7일 이내</strong> 환불 요청 시 결제 금액 전액을 환불해 드립니다.
+          </div>
+
+          <h3>1. 적용 대상</h3>
+          <ul>
+            <li><strong>연간 패스 (8,000원 / 년)</strong> 및 <strong>평생 패스 (30,000원 / 1회)</strong></li>
+            <li>글로벌 결제 플랫폼 Creem(크림)을 통해 정상 결제된 모든 유료 패스 주문에 동일하게 적용됩니다.</li>
+          </ul>
+
+          <h3>2. 환불 가능 기간 (결제일로부터 7일 이내)</h3>
+          <ul>
+            <li>결제 완료일을 기준으로 <strong>7일 이내</strong>에 환불을 신청하시면 별도 위약금 없이 <strong>전액 환불</strong>해 드립니다.</li>
+            <li>본 정책은 국내 「전자상거래 등에서의 소비자보호에 관한 법률」 제17조의 청약철회 기준(7일)을 준수합니다.</li>
+          </ul>
+
+          <h3>3. 결제일로부터 7일 경과 후 환불 기준</h3>
+          <ul>
+            <li>결제일로부터 <strong>7일이 경과한 이후</strong>에는 결제 즉시 전체 기능이 개방되는 디지털 서비스 특성상 단순 변심에 의한 환불이 제한됩니다.</li>
+            <li>단, 중복 결제·결제 오류·서비스의 중대한 장애 등 운영자 귀책사유가 있거나 관련 법령에 따라 환불이 필요한 경우에는 7일 경과 후에도 사실 확인 후 환불을 지원합니다.</li>
+          </ul>
+
+          <h3>4. 환불 신청 방법 및 처리 절차</h3>
+          <ul>
+            <li><strong>신청 접수:</strong> <strong>toentersogong0124@gmail.com</strong> 으로 아래 정보를 보내주세요.<br />
+              ① 가입/결제 계정 이메일 &nbsp;② 결제 상품(연간/평생 패스) 및 결제일(또는 Creem 주문번호) &nbsp;③ 환불 요청 사유(선택)</li>
+            <li><strong>처리 기간:</strong> 접수 확인 후 <strong>영업일 기준 3~5일 이내</strong>에 결제 시 사용한 원 결제수단(Creem)을 통해 환불 처리됩니다. (카드사·결제사 사정에 따라 실제 승인 취소 반영까지 추가 영업일이 소요될 수 있습니다.)</li>
+            <li><strong>권한 변경:</strong> 환불 처리가 완료되면 해당 계정의 유료 패스 권한은 자동으로 무료 플랜으로 전환됩니다.</li>
+          </ul>
         </div>
       ` : `
         <div class="legal-doc-body">
@@ -329,7 +373,7 @@
           <h3>4. 개인정보 보호 및 삭제 요청 문의</h3>
           <p>개인정보 열람·정정·삭제 및 회원 탈퇴 요청은 <strong>toentersogong0124@gmail.com</strong> 으로 메일 보내주시면 신속히 처리해 드립니다.</p>
         </div>
-      `}
+      `)}
     `;
 
     body.querySelector('#legalTabControl').addEventListener('click', (e) => {
@@ -534,12 +578,27 @@
           </tbody>
         </table>
       </div>
+
+      <div style="margin-top:4px; padding:12px 14px; border-radius:var(--radius-md); background:var(--bg-base); border:1px solid var(--border); font-size:12.5px; line-height:1.6; color:var(--text-secondary);">
+        <div style="font-weight:800; color:var(--text-primary); margin-bottom:4px;">💳 결제 및 환불 약정 안내</div>
+        <ul style="padding-left:18px; margin:0; display:flex; flex-direction:column; gap:3px;">
+          <li><strong>결제일로부터 7일 이내</strong> 환불 요청 시 결제 금액 전액을 환불해 드립니다. (신청: <a href="mailto:toentersogong0124@gmail.com" style="color:var(--accent); font-weight:700;">toentersogong0124@gmail.com</a> · 확인 후 영업일 3~5일 이내 원 결제수단 환불)</li>
+          <li>결제일로부터 <strong>7일이 경과한 이후</strong>에는 즉시 개방되는 디지털 유료 서비스 특성상 단순 변심 환불이 제한됩니다. (운영자 귀책 또는 법령상 사유 제외)</li>
+          <li>결제 진행 시 <button type="button" data-open-legal="terms" style="color:var(--accent); font-weight:700; text-decoration:underline; padding:0; background:none; border:none; cursor:pointer; font:inherit;">서비스 이용약관</button> 및 <button type="button" data-open-legal="refund" style="color:var(--accent); font-weight:700; text-decoration:underline; padding:0; background:none; border:none; cursor:pointer; font:inherit;">결제·환불 정책</button>에 동의한 것으로 간주됩니다.</li>
+        </ul>
+      </div>
     `;
 
     body.querySelectorAll('[data-creem-buy]').forEach((btn) => {
       btn.addEventListener('click', () => {
         const targetTier = btn.dataset.creemBuy;
         startCreemCheckout(targetTier, btn);
+      });
+    });
+
+    body.querySelectorAll('[data-open-legal]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        openLegalModal(btn.dataset.openLegal);
       });
     });
   }
@@ -858,6 +917,8 @@
 
     const footerTermsBtn = document.getElementById('footerTermsBtn');
     if (footerTermsBtn) footerTermsBtn.addEventListener('click', () => openLegalModal('terms'));
+    const footerRefundBtn = document.getElementById('footerRefundBtn');
+    if (footerRefundBtn) footerRefundBtn.addEventListener('click', () => openLegalModal('refund'));
     const footerPrivacyBtn = document.getElementById('footerPrivacyBtn');
     if (footerPrivacyBtn) footerPrivacyBtn.addEventListener('click', () => openLegalModal('privacy'));
 
