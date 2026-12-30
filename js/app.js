@@ -1160,7 +1160,7 @@
         swRefreshing = true;
         window.location.reload();
       });
-      navigator.serviceWorker.register('./sw.js?v=20261230b').then((reg) => {
+      navigator.serviceWorker.register('./sw.js?v=20261230c').then((reg) => {
         reg.update().catch(() => {});
       }).catch(() => {});
     }

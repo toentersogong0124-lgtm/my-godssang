@@ -200,6 +200,9 @@
       photoURL: res.user.photoURL,
       isReturningUser: Boolean(res.user.isReturningUser)
     });
+    if (typeof Store.syncFromCloud === 'function') {
+      await Store.syncFromCloud(res.user.uid);
+    }
     const finalNick = Store.getState().profile.nickname;
     if (finalNick && Store.getState().profile.onboarded && Firebase.updateDisplayName) {
       Firebase.updateDisplayName(finalNick);
@@ -273,9 +276,15 @@
             isReturningUser: Boolean(user.isReturningUser)
           });
         } else {
-          // Always re-notify listeners once Firebase currentUser is ready (syncs admin & cloud status)
-          Store.save(true);
+          // Re-notify listeners without bumping user updatedAt before cloud sync
+          Store.save(true, { skipCloud: true, skipTimestamp: true });
         }
+
+        // Sync tracks, subjects, settings, and accumulated study time from/to cloud
+        if (typeof Store.syncFromCloud === 'function') {
+          await Store.syncFromCloud(user.uid);
+        }
+
         const syncedNick = Store.getState().profile && Store.getState().profile.nickname;
         if (syncedNick && Store.getState().profile.onboarded && Firebase.updateDisplayName) {
           Firebase.updateDisplayName(syncedNick);
@@ -301,6 +310,7 @@
 
   async function signInWithGoogle(options) {
     const Firebase = window.ExamLog.Firebase;
+    const Store = window.ExamLog.Store;
     if (!Firebase || !Firebase.isReady()) {
       return { ok: false, error: 'Firebase 연결을 초기화하지 못했습니다. 페이지를 새로고침해 주세요.' };
     }
@@ -317,7 +327,7 @@
         return { ok: false, error: `회원 자격이 박탈된 계정입니다. (${ban.reason || '운영 정책 위반'})` };
       }
 
-      window.ExamLog.Store.setAuthUser({
+      Store.setAuthUser({
         provider: 'google',
         uid: res.user.uid,
         email: res.user.email,
@@ -325,8 +335,11 @@
         photoURL: res.user.photoURL,
         isReturningUser: Boolean(res.user.isReturningUser)
       });
-      const finalNick = window.ExamLog.Store.getState().profile.nickname;
-      if (finalNick && window.ExamLog.Store.getState().profile.onboarded && Firebase.updateDisplayName) {
+      if (typeof Store.syncFromCloud === 'function') {
+        await Store.syncFromCloud(res.user.uid);
+      }
+      const finalNick = Store.getState().profile.nickname;
+      if (finalNick && Store.getState().profile.onboarded && Firebase.updateDisplayName) {
         Firebase.updateDisplayName(finalNick);
       }
       saveKnownMember({ ...res.user, nickname: finalNick });
@@ -345,15 +358,19 @@
   }
 
   async function signOut() {
+    const Store = window.ExamLog.Store;
     stopMembershipListener();
-    if (window.ExamLog.Store.getState().activeTimer) {
+    if (Store.getState().activeTimer) {
       window.ExamLog.TimerEngine.stop();
+    }
+    if (typeof Store.flushCloudPush === 'function') {
+      await Store.flushCloudPush();
     }
     if (window.ExamLog.Firebase && window.ExamLog.Firebase.isReady()) {
       await window.ExamLog.Firebase.signOut();
     }
-    window.ExamLog.Store.setMembershipTier('free');
-    window.ExamLog.Store.clearAuthUser();
+    Store.setMembershipTier('free');
+    Store.clearAuthUser();
   }
 
   window.ExamLog.Auth = {

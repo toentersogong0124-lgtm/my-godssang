@@ -62,8 +62,10 @@
   }
 
   function getTotalSecondsOnDate(dateKey, trackId) {
-    const subjects = window.ExamLog.Store.getAllSubjectsForTrack(trackId);
-    const rec = window.ExamLog.Store.getDayRecord(dateKey);
+    const Store = window.ExamLog.Store;
+    const Tracks = window.ExamLog.Tracks;
+    const subjects = Store.getAllSubjectsForTrack(trackId);
+    const rec = Store.getDayRecord(dateKey);
     const seen = new Set();
     let total = 0;
 
@@ -72,11 +74,23 @@
       total += getSubjectSecondsOnDate(dateKey, s.id);
     });
 
-    // Also include seconds from hidden/deleted subjects belonging to same date if any
+    // Also include seconds from hidden preset subjects or custom-track subjects belonging to this track
+    const presetIds = new Set();
+    if (Tracks && typeof Tracks.getTrack === 'function') {
+      const trackObj = Tracks.getTrack(trackId);
+      if (trackObj && trackObj.subjects) {
+        Object.values(trackObj.subjects).forEach((arr) => {
+          if (Array.isArray(arr)) arr.forEach((s) => presetIds.add(s.id));
+        });
+      }
+    }
+
     Object.keys(rec.subjectStudiedSec || {}).forEach((subId) => {
       if (!seen.has(subId)) {
-        const sub = window.ExamLog.Store.findSubjectById(subId);
-        if (sub && sub.trackId === trackId) {
+        const belongsByPreset = presetIds.has(subId);
+        const belongsByPrefix = Boolean(trackId && String(subId).startsWith(`${trackId}_`));
+        const sub = (!belongsByPreset && !belongsByPrefix) ? Store.findSubjectById(subId) : null;
+        if (belongsByPreset || belongsByPrefix || (sub && sub.trackId === trackId)) {
           total += rec.subjectStudiedSec[subId] || 0;
         }
       }
@@ -112,6 +126,33 @@
     return total;
   }
 
+  let lastCheckpointMs = 0;
+  const CHECKPOINT_INTERVAL_MS = 30 * 1000;
+
+  /**
+   * Flushes elapsed seconds of the currently running timer into dailyRecords
+   * without stopping the timer, so study progress survives crashes, reloads, and device switches.
+   */
+  function checkpointActiveTimer(options) {
+    const opts = options || {};
+    const Store = window.ExamLog.Store;
+    const state = Store.getState();
+    if (!state.activeTimer) return false;
+
+    const now = Date.now();
+    const elapsedMs = now - state.activeTimer.startedAt;
+    if (elapsedMs < 1000) return false;
+
+    // Move full seconds into dailyRecords and advance startedAt cleanly
+    const commitMs = Math.floor(elapsedMs / 1000) * 1000;
+    const commitEnd = state.activeTimer.startedAt + commitMs;
+    allocateAcrossDays(state.activeTimer.startedAt, commitEnd, state.activeTimer.subjectId);
+    state.activeTimer.startedAt = commitEnd;
+    lastCheckpointMs = now;
+    Store.save(false, opts.keepalive ? { keepalive: true } : undefined);
+    return true;
+  }
+
   function commitActiveTimer(notify = false) {
     const Store = window.ExamLog.Store;
     const state = Store.getState();
@@ -121,6 +162,7 @@
     const now = Date.now();
     allocateAcrossDays(prev.startedAt, now, prev.subjectId);
     state.activeTimer = null;
+    lastCheckpointMs = 0;
     Store.save(notify);
     updateDocumentTitle();
 
@@ -157,11 +199,13 @@
       commitActiveTimer(false);
     }
 
+    const now = Date.now();
     state.activeTimer = {
       subjectId,
       trackId: state.profile.trackId,
-      startedAt: Date.now()
+      startedAt: now
     };
+    lastCheckpointMs = now;
     Store.save(true);
     ensureLoop();
     updateDocumentTitle();
@@ -211,7 +255,12 @@
   function ensureLoop() {
     const active = window.ExamLog.Store.getState().activeTimer;
     if (active && !intervalId) {
+      if (!lastCheckpointMs) lastCheckpointMs = Date.now();
       intervalId = setInterval(() => {
+        const now = Date.now();
+        if (now - lastCheckpointMs >= CHECKPOINT_INTERVAL_MS) {
+          checkpointActiveTimer();
+        }
         updateDocumentTitle();
         tickListeners.forEach((fn) => {
           try { fn(); } catch (e) { console.error(e); }
@@ -231,6 +280,16 @@
   function init() {
     ensureLoop();
     updateDocumentTitle();
+
+    const flushBeforeExit = () => {
+      checkpointActiveTimer({ keepalive: true });
+      if (window.ExamLog.Store && typeof window.ExamLog.Store.flushCloudPush === 'function') {
+        window.ExamLog.Store.flushCloudPush({ keepalive: true });
+      }
+    };
+    window.addEventListener('pagehide', flushBeforeExit);
+    window.addEventListener('beforeunload', flushBeforeExit);
+
     window.addEventListener('visibilitychange', () => {
       const Store = window.ExamLog.Store;
       const state = Store.getState();
@@ -238,7 +297,10 @@
       // Always enforced on web: cannot be disabled by users
       if (document.hidden) {
         if (state.activeTimer) {
+          checkpointActiveTimer({ keepalive: true });
           hiddenAtMs = Date.now();
+        } else if (typeof Store.flushCloudPush === 'function') {
+          Store.flushCloudPush({ keepalive: true });
         }
         return;
       }
@@ -281,6 +343,7 @@
     init,
     startSubject,
     stop,
+    checkpointActiveTimer,
     onTick,
     onAwayReturn,
     deductFromActiveSession,

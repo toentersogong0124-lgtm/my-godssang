@@ -665,6 +665,130 @@
     }
   }
 
+  let cachedIdToken = '';
+  let cachedIdTokenUid = '';
+  let cachedIdTokenAt = 0;
+
+  async function getIdToken(forceRefresh = false) {
+    const me = getCurrentUser();
+    if (!me || typeof me.getIdToken !== 'function') {
+      cachedIdToken = '';
+      cachedIdTokenUid = '';
+      cachedIdTokenAt = 0;
+      return '';
+    }
+    try {
+      const token = await me.getIdToken(Boolean(forceRefresh));
+      if (token) {
+        cachedIdToken = token;
+        cachedIdTokenUid = me.uid || '';
+        cachedIdTokenAt = Date.now();
+      }
+      return token || '';
+    } catch {
+      return '';
+    }
+  }
+
+  function getCachedIdToken(expectedUid) {
+    if (!cachedIdToken) return '';
+    if (expectedUid && cachedIdTokenUid && cachedIdTokenUid !== expectedUid) return '';
+    // Firebase ID tokens expire in 1 hour; avoid stale tokens > 50 min old
+    if (Date.now() - cachedIdTokenAt > 50 * 60 * 1000) return '';
+    return cachedIdToken;
+  }
+
+  async function fetchCloudUserState() {
+    const token = await getIdToken(false);
+    if (!token) return { ok: false, error: 'not_signed_in' };
+    try {
+      let res = await fetch('/api/user-state', {
+        method: 'GET',
+        headers: { Authorization: `Bearer ${token}` },
+        cache: 'no-store'
+      });
+      if (res.status === 401) {
+        const refreshed = await getIdToken(true);
+        if (!refreshed) return { ok: false, error: 'unauthorized' };
+        res = await fetch('/api/user-state', {
+          method: 'GET',
+          headers: { Authorization: `Bearer ${refreshed}` },
+          cache: 'no-store'
+        });
+      }
+      const data = await res.json().catch(() => null);
+      if (!res.ok || !data || !data.ok) {
+        return { ok: false, error: (data && data.error) || `HTTP ${res.status}` };
+      }
+      return {
+        ok: true,
+        exists: Boolean(data.exists),
+        state: data.state || null,
+        updatedAt: Number(data.updatedAt) || 0
+      };
+    } catch (err) {
+      return { ok: false, error: (err && err.message) || 'network_error' };
+    }
+  }
+
+  async function saveCloudUserState(statePayload, updatedAt, options) {
+    const opts = options || {};
+    const me = getCurrentUser();
+    const uid = me ? me.uid : '';
+    if (!uid || !statePayload) return { ok: false, error: 'not_signed_in' };
+
+    if (opts.keepalive) {
+      const token = getCachedIdToken(uid);
+      if (!token) return { ok: false, error: 'no_cached_token' };
+      try {
+        fetch('/api/user-state', {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            Authorization: `Bearer ${token}`
+          },
+          body: JSON.stringify({ state: statePayload, updatedAt: updatedAt || Date.now() }),
+          keepalive: true
+        }).catch(() => {});
+        return { ok: true, queued: true };
+      } catch {
+        return { ok: false, error: 'keepalive_failed' };
+      }
+    }
+
+    const token = await getIdToken(false);
+    if (!token) return { ok: false, error: 'not_signed_in' };
+    try {
+      let res = await fetch('/api/user-state', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${token}`
+        },
+        body: JSON.stringify({ state: statePayload, updatedAt: updatedAt || Date.now() })
+      });
+      if (res.status === 401) {
+        const refreshed = await getIdToken(true);
+        if (!refreshed) return { ok: false, error: 'unauthorized' };
+        res = await fetch('/api/user-state', {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            Authorization: `Bearer ${refreshed}`
+          },
+          body: JSON.stringify({ state: statePayload, updatedAt: updatedAt || Date.now() })
+        });
+      }
+      const data = await res.json().catch(() => null);
+      if (!res.ok || !data || !data.ok) {
+        return { ok: false, error: (data && data.error) || `HTTP ${res.status}` };
+      }
+      return { ok: true, updatedAt: Number(data.updatedAt) || updatedAt || Date.now() };
+    } catch (err) {
+      return { ok: false, error: (err && err.message) || 'network_error' };
+    }
+  }
+
   window.ExamLog.Firebase = {
     ADMIN_EMAILS,
     init,
@@ -672,6 +796,9 @@
     isAdminEmail,
     isCurrentUserAdmin,
     getCurrentUser,
+    getIdToken,
+    fetchCloudUserState,
+    saveCloudUserState,
     signInWithGooglePopup,
     signInWithKakaoCustomToken,
     resolveRedirectResult,

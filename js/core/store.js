@@ -36,6 +36,8 @@
     return null;
   }
 
+  const USER_BACKUP_PREFIX = 'my_godsaeng_user_backup_v1_';
+
   function saveProfileSnapshot(uid, email, snap) {
     const map = loadProfileMap();
     const cleanUid = String(uid || '').trim();
@@ -46,6 +48,8 @@
       trackId: snap.trackId || 'cpa',
       activeExamStage: snap.activeExamStage || '1st',
       avatarUrl: snap.avatarUrl || '',
+      theme: snap.theme || 'crimson',
+      customBadge: snap.customBadge || '',
       onboarded: Boolean(snap.onboarded),
       updatedAt: Date.now()
     };
@@ -53,6 +57,29 @@
     if (cleanEmail) map[`email:${cleanEmail}`] = payload;
     saveProfileMap(map);
     return payload;
+  }
+
+  function loadUserLocalBackup(uid) {
+    const cleanUid = String(uid || '').trim();
+    if (!cleanUid) return null;
+    try {
+      const raw = localStorage.getItem(`${USER_BACKUP_PREFIX}${cleanUid}`);
+      if (!raw) return null;
+      const parsed = JSON.parse(raw);
+      return parsed && typeof parsed === 'object' ? parsed : null;
+    } catch {
+      return null;
+    }
+  }
+
+  function saveUserLocalBackup(uid, payload) {
+    const cleanUid = String(uid || '').trim();
+    if (!cleanUid || !payload) return;
+    try {
+      localStorage.setItem(`${USER_BACKUP_PREFIX}${cleanUid}`, JSON.stringify(payload));
+    } catch {
+      // ignore quota errors on backup
+    }
   }
 
   function createDefaultAllowedApps() {
@@ -71,6 +98,7 @@
   function createDefaultState() {
     return {
       version: 4,
+      updatedAt: 0,
       auth: {
         signedIn: false,
         provider: null,
@@ -144,6 +172,24 @@
     };
   }
 
+  function hasMeaningfulData(st) {
+    if (!st || typeof st !== 'object') return false;
+    if (typeof st.updatedAt === 'number' && st.updatedAt > 0) return true;
+    if (st.profile && st.profile.trackId && st.profile.trackId !== 'cpa') return true;
+    if (Array.isArray(st.customTracks) && st.customTracks.length > 0) return true;
+    if (st.customSubjects && Object.keys(st.customSubjects).length > 0) return true;
+    if (Array.isArray(st.hiddenSubjectIds) && st.hiddenSubjectIds.length > 0) return true;
+    if (st.renamedSubjects && Object.keys(st.renamedSubjects).length > 0) return true;
+    if (st.subjectHierarchy && Object.keys(st.subjectHierarchy).length > 0) return true;
+    if (st.dailyRecords && Object.keys(st.dailyRecords).length > 0) return true;
+    if (st.weeklyPlans && Object.keys(st.weeklyPlans).length > 0) return true;
+    if (st.monthlyPlans && Object.keys(st.monthlyPlans).length > 0) return true;
+    if (st.monthlyMemos && Object.keys(st.monthlyMemos).length > 0) return true;
+    if (st.weeklyTimetables && Object.keys(st.weeklyTimetables).length > 0) return true;
+    if (Array.isArray(st.ddays) && st.ddays.some((d) => d && d.id !== 'dday_default')) return true;
+    return false;
+  }
+
   function normalizeState(raw) {
     const base = createDefaultState();
     if (!raw || typeof raw !== 'object') return base;
@@ -159,6 +205,7 @@
     const merged = {
       ...base,
       ...raw,
+      updatedAt: (typeof raw.updatedAt === 'number' && Number.isFinite(raw.updatedAt)) ? raw.updatedAt : 0,
       auth: { ...base.auth, ...(raw.auth || {}) },
       membership: { ...base.membership, ...(raw.membership || {}) },
       plannerExtras: { ...base.plannerExtras, ...(raw.plannerExtras || {}) },
@@ -190,6 +237,11 @@
       },
       adminBans: Array.isArray(raw.adminBans) ? raw.adminBans : []
     };
+
+    // Preserve legacy local data that predates updatedAt tracking
+    if (!merged.updatedAt && hasMeaningfulData(merged)) {
+      merged.updatedAt = Date.now() - 1000;
+    }
 
     // Migrate old split transfer track IDs cleanly to unified 'transfer' track
     const legacyTransferMap = {
@@ -223,12 +275,375 @@
 
   let state = load();
 
-  function save(notify = true) {
+  // ================= CLOUD SYNC (FIRESTORE VIA /api/user-state) =================
+  let cloudSyncedUid = null;
+  let cloudSyncInFlightUid = null;
+  let cloudSyncPromise = null;
+  let cloudPushTimer = null;
+  let cloudDirty = false;
+
+  function extractSyncPayload(srcState) {
+    const s = srcState || state;
+    const rawAvatar = (s.profile && s.profile.avatarUrl) || '';
+    // Cap inline data URL avatars for cloud sync so payload always stays compact
+    const safeAvatar = rawAvatar.length <= 150000 ? rawAvatar : '';
+    return {
+      version: 4,
+      updatedAt: (typeof s.updatedAt === 'number' && Number.isFinite(s.updatedAt)) ? s.updatedAt : 0,
+      profile: {
+        onboarded: Boolean(s.profile && s.profile.onboarded),
+        ownerUid: (s.profile && s.profile.ownerUid) || (s.auth && s.auth.uid) || '',
+        trackId: (s.profile && s.profile.trackId) || 'cpa',
+        nickname: (s.profile && s.profile.nickname) || '열공수험생',
+        nicknameUpdatedAt: (s.profile && typeof s.profile.nicknameUpdatedAt === 'number') ? s.profile.nicknameUpdatedAt : null,
+        avatarUrl: safeAvatar,
+        theme: (s.profile && s.profile.theme) || 'crimson',
+        customBadge: (s.profile && s.profile.customBadge) || '',
+        activeExamStage: (s.profile && s.profile.activeExamStage) || '1st'
+      },
+      customTracks: Array.isArray(s.customTracks) ? s.customTracks : [],
+      customSubjects: s.customSubjects || {},
+      hiddenSubjectIds: Array.isArray(s.hiddenSubjectIds) ? s.hiddenSubjectIds : [],
+      renamedSubjects: s.renamedSubjects || {},
+      subjectHierarchy: (s.subjectHierarchy && typeof s.subjectHierarchy === 'object') ? s.subjectHierarchy : {},
+      dailyRecords: s.dailyRecords || {},
+      weeklyPlans: s.weeklyPlans || {},
+      monthlyPlans: s.monthlyPlans || {},
+      monthlyMemos: s.monthlyMemos || {},
+      weeklyTimetables: s.weeklyTimetables || {},
+      plannerExtras: s.plannerExtras || createDefaultState().plannerExtras,
+      plannerSettings: s.plannerSettings || createDefaultState().plannerSettings,
+      ddays: Array.isArray(s.ddays) && s.ddays.length > 0 ? s.ddays : createDefaultState().ddays,
+      activeDdayId: s.activeDdayId || 'dday_default',
+      focusGuard: {
+        enabled: s.focusGuard && typeof s.focusGuard.enabled === 'boolean' ? s.focusGuard.enabled : true,
+        allowedApps: (s.focusGuard && Array.isArray(s.focusGuard.allowedApps) && s.focusGuard.allowedApps.length > 0)
+          ? s.focusGuard.allowedApps
+          : createDefaultAllowedApps(),
+        awayLogs: (s.focusGuard && Array.isArray(s.focusGuard.awayLogs)) ? s.focusGuard.awayLogs.slice(0, 30) : []
+      },
+      privateRooms: Array.isArray(s.privateRooms) ? s.privateRooms : []
+    };
+  }
+
+  function applyPortableState(portable, uid) {
+    if (!portable || typeof portable !== 'object') return;
+    const base = createDefaultState();
+    const nextRaw = {
+      ...state,
+      ...portable,
+      auth: state.auth,
+      membership: state.membership,
+      activeTimer: state.activeTimer,
+      community: state.community,
+      adminBans: state.adminBans,
+      profile: {
+        ...base.profile,
+        ...(portable.profile || {}),
+        ownerUid: uid || (portable.profile && portable.profile.ownerUid) || (state.auth && state.auth.uid) || ''
+      },
+      focusGuard: {
+        ...base.focusGuard,
+        ...(portable.focusGuard || {}),
+        activeAllowedAppId: (state.focusGuard && state.focusGuard.activeAllowedAppId) || null
+      }
+    };
+    state = normalizeState(nextRaw);
+    if (typeof document !== 'undefined' && document.documentElement) {
+      document.documentElement.setAttribute('data-theme', state.profile.theme || 'crimson');
+    }
+  }
+
+  function mergeDailyRecords(localDays, cloudDays, cloudIsNewer) {
+    const merged = {};
+    const allDates = new Set([...Object.keys(localDays || {}), ...Object.keys(cloudDays || {})]);
+    allDates.forEach((dateKey) => {
+      const lRec = (localDays && localDays[dateKey]) || null;
+      const cRec = (cloudDays && cloudDays[dateKey]) || null;
+      if (lRec && !cRec) {
+        merged[dateKey] = lRec;
+        return;
+      }
+      if (cRec && !lRec) {
+        merged[dateKey] = cRec;
+        return;
+      }
+
+      // Accumulated study seconds NEVER decrease: always take max per (date, subjectId)
+      const studied = {};
+      const lSec = (lRec && lRec.subjectStudiedSec) || {};
+      const cSec = (cRec && cRec.subjectStudiedSec) || {};
+      const allSubs = new Set([...Object.keys(lSec), ...Object.keys(cSec)]);
+      allSubs.forEach((subId) => {
+        const val = Math.max(Number(lSec[subId]) || 0, Number(cSec[subId]) || 0);
+        if (val > 0) studied[subId] = val;
+      });
+
+      const primary = cloudIsNewer ? cRec : lRec;
+      const secondary = cloudIsNewer ? lRec : cRec;
+
+      const planned = {
+        ...((secondary && secondary.subjectPlannedMin) || {}),
+        ...((primary && primary.subjectPlannedMin) || {})
+      };
+      const primaryTodos = Array.isArray(primary && primary.todos) ? primary.todos : [];
+      const secondaryTodos = Array.isArray(secondary && secondary.todos) ? secondary.todos : [];
+      const todos = primaryTodos.length > 0 ? primaryTodos : secondaryTodos;
+
+      const primaryBlocks = Array.isArray(primary && primary.timetableBlocks) ? primary.timetableBlocks : [];
+      const secondaryBlocks = Array.isArray(secondary && secondary.timetableBlocks) ? secondary.timetableBlocks : [];
+      const timetableBlocks = primaryBlocks.length > 0 ? primaryBlocks : secondaryBlocks;
+
+      merged[dateKey] = {
+        subjectStudiedSec: studied,
+        subjectPlannedMin: planned,
+        todos,
+        timetableBlocks
+      };
+    });
+    return merged;
+  }
+
+  function mergeKeyedMap(localMap, cloudMap, cloudIsNewer) {
+    const primary = cloudIsNewer ? (cloudMap || {}) : (localMap || {});
+    const secondary = cloudIsNewer ? (localMap || {}) : (cloudMap || {});
+    const out = { ...secondary };
+    Object.keys(primary).forEach((k) => {
+      const val = primary[k];
+      const hasVal = Array.isArray(val)
+        ? val.some((item) => item && (typeof item !== 'object' || item.text || item.title))
+        : Boolean(val && (typeof val !== 'string' || val.trim()));
+      if (hasVal || !(k in out)) {
+        out[k] = val;
+      }
+    });
+    return out;
+  }
+
+  function mergeCustomTracks(localTracks, cloudTracks, cloudIsNewer) {
+    const primary = cloudIsNewer ? (cloudTracks || []) : (localTracks || []);
+    const secondary = cloudIsNewer ? (localTracks || []) : (cloudTracks || []);
+    const byId = new Map();
+    secondary.forEach((t) => { if (t && t.id) byId.set(t.id, t); });
+    primary.forEach((t) => { if (t && t.id) byId.set(t.id, t); });
+    return Array.from(byId.values());
+  }
+
+  function mergePortableStates(localPortable, cloudPortable, cloudUpdatedAt) {
+    const lTime = Number(localPortable && localPortable.updatedAt) || 0;
+    const cTime = Number(cloudUpdatedAt || (cloudPortable && cloudPortable.updatedAt)) || 0;
+    const cloudIsNewer = cTime >= lTime;
+    const primary = cloudIsNewer ? cloudPortable : localPortable;
+    const secondary = cloudIsNewer ? localPortable : cloudPortable;
+
+    const mergedCustomSubjects = { ...((secondary && secondary.customSubjects) || {}) };
+    Object.keys((primary && primary.customSubjects) || {}).forEach((tId) => {
+      mergedCustomSubjects[tId] = primary.customSubjects[tId];
+    });
+
+    const primaryProfile = (primary && primary.profile) || {};
+    const secondaryProfile = (secondary && secondary.profile) || {};
+
+    return {
+      version: 4,
+      updatedAt: Math.max(lTime, cTime, Date.now()),
+      profile: {
+        ...secondaryProfile,
+        ...primaryProfile,
+        onboarded: Boolean(primaryProfile.onboarded || secondaryProfile.onboarded),
+        avatarUrl: primaryProfile.avatarUrl || secondaryProfile.avatarUrl || ''
+      },
+      customTracks: mergeCustomTracks(localPortable.customTracks, cloudPortable.customTracks, cloudIsNewer),
+      customSubjects: mergedCustomSubjects,
+      hiddenSubjectIds: Array.isArray(primary.hiddenSubjectIds) ? primary.hiddenSubjectIds : (secondary.hiddenSubjectIds || []),
+      renamedSubjects: { ...(secondary.renamedSubjects || {}), ...(primary.renamedSubjects || {}) },
+      subjectHierarchy: { ...(secondary.subjectHierarchy || {}), ...(primary.subjectHierarchy || {}) },
+      dailyRecords: mergeDailyRecords(localPortable.dailyRecords, cloudPortable.dailyRecords, cloudIsNewer),
+      weeklyPlans: mergeKeyedMap(localPortable.weeklyPlans, cloudPortable.weeklyPlans, cloudIsNewer),
+      monthlyPlans: mergeKeyedMap(localPortable.monthlyPlans, cloudPortable.monthlyPlans, cloudIsNewer),
+      monthlyMemos: mergeKeyedMap(localPortable.monthlyMemos, cloudPortable.monthlyMemos, cloudIsNewer),
+      weeklyTimetables: mergeKeyedMap(localPortable.weeklyTimetables, cloudPortable.weeklyTimetables, cloudIsNewer),
+      plannerExtras: primary.plannerExtras || secondary.plannerExtras,
+      plannerSettings: primary.plannerSettings || secondary.plannerSettings,
+      ddays: (Array.isArray(primary.ddays) && primary.ddays.length > 0) ? primary.ddays : secondary.ddays,
+      activeDdayId: primary.activeDdayId || secondary.activeDdayId,
+      focusGuard: primary.focusGuard || secondary.focusGuard,
+      privateRooms: (Array.isArray(primary.privateRooms) && primary.privateRooms.length > 0)
+        ? primary.privateRooms
+        : (secondary.privateRooms || [])
+    };
+  }
+
+  async function pushStateToCloudNow(options) {
+    const opts = options || {};
+    const Firebase = window.ExamLog.Firebase;
+    if (!Firebase || typeof Firebase.saveCloudUserState !== 'function') return { ok: false };
+    const uid = (state.auth && state.auth.signedIn && state.auth.uid) || '';
+    if (!uid || cloudSyncedUid !== uid) return { ok: false };
+
+    cloudDirty = false;
+    if (cloudPushTimer) {
+      clearTimeout(cloudPushTimer);
+      cloudPushTimer = null;
+    }
+
+    const payload = extractSyncPayload(state);
+    return Firebase.saveCloudUserState(payload, payload.updatedAt, opts);
+  }
+
+  function scheduleCloudPush() {
+    const uid = (state.auth && state.auth.signedIn && state.auth.uid) || '';
+    if (!uid || cloudSyncedUid !== uid) return;
+    cloudDirty = true;
+    if (cloudPushTimer) clearTimeout(cloudPushTimer);
+    cloudPushTimer = setTimeout(() => {
+      cloudPushTimer = null;
+      pushStateToCloudNow();
+    }, 1200);
+  }
+
+  function flushCloudPush(options) {
+    const uid = (state.auth && state.auth.signedIn && state.auth.uid) || '';
+    if (!uid || cloudSyncedUid !== uid) return Promise.resolve({ ok: false });
+    if (!cloudDirty && !cloudPushTimer) return Promise.resolve({ ok: true });
+    return pushStateToCloudNow(options);
+  }
+
+  function resetCloudSyncState() {
+    if (cloudPushTimer) {
+      clearTimeout(cloudPushTimer);
+      cloudPushTimer = null;
+    }
+    cloudDirty = false;
+    cloudSyncedUid = null;
+    cloudSyncInFlightUid = null;
+    cloudSyncPromise = null;
+  }
+
+  async function syncFromCloud(uid) {
+    const cleanUid = String(uid || '').trim();
+    if (!cleanUid) return { ok: false };
+    if (cloudSyncedUid === cleanUid) return { ok: true, alreadySynced: true };
+    if (cloudSyncInFlightUid === cleanUid && cloudSyncPromise) return cloudSyncPromise;
+
+    const Firebase = window.ExamLog.Firebase;
+    if (!Firebase || typeof Firebase.fetchCloudUserState !== 'function') return { ok: false };
+
+    cloudSyncInFlightUid = cleanUid;
+    cloudSyncPromise = (async () => {
+      try {
+        const res = await Firebase.fetchCloudUserState();
+        // Make sure user didn't sign out or switch accounts while request was in flight
+        if (!state.auth || !state.auth.signedIn || state.auth.uid !== cleanUid) {
+          return { ok: false, stale: true };
+        }
+        if (!res || !res.ok) {
+          return { ok: false, error: (res && res.error) || 'fetch_failed' };
+        }
+
+        const isSameLocalOwner = !state.profile.ownerUid || state.profile.ownerUid === cleanUid;
+        const localBackup = loadUserLocalBackup(cleanUid);
+        const localCandidate = isSameLocalOwner
+          ? extractSyncPayload(state)
+          : (localBackup ? extractSyncPayload(normalizeState(localBackup)) : null);
+        const localHasData = Boolean(localCandidate && hasMeaningfulData(localCandidate));
+
+        if (!res.exists || !res.state) {
+          // First time syncing this account to cloud
+          if (!isSameLocalOwner) {
+            if (localBackup) {
+              applyPortableState(localBackup, cleanUid);
+            } else {
+              // Fresh account on a browser that held someone else's local state
+              const fresh = createDefaultState();
+              applyPortableState({ ...extractSyncPayload(fresh), updatedAt: 0 }, cleanUid);
+            }
+          }
+          cloudSyncedUid = cleanUid;
+          save(true, { skipCloud: true, skipTimestamp: true });
+          if (hasMeaningfulData(state)) {
+            await pushStateToCloudNow();
+          }
+          return { ok: true, direction: 'uploaded' };
+        }
+
+        const cloudState = res.state;
+        const cloudUpdatedAt = res.updatedAt || cloudState.updatedAt || 0;
+
+        if (!localHasData) {
+          // Fresh device / cleared browser -> restore everything cleanly from cloud!
+          applyPortableState({ ...cloudState, updatedAt: cloudUpdatedAt || Date.now() }, cleanUid);
+          cloudSyncedUid = cleanUid;
+          saveProfileSnapshot(cleanUid, state.auth.email, state.profile);
+          save(true, { skipCloud: true, skipTimestamp: true });
+          return { ok: true, direction: 'restored' };
+        }
+
+        // Both local (same account) and cloud have data -> merge safely without losing study time or settings
+        const mergedPortable = mergePortableStates(localCandidate, cloudState, cloudUpdatedAt);
+        applyPortableState(mergedPortable, cleanUid);
+        cloudSyncedUid = cleanUid;
+        saveProfileSnapshot(cleanUid, state.auth.email, state.profile);
+        save(true, { skipCloud: true, skipTimestamp: true });
+
+        // Push merged result back if local had newer edits or higher study seconds
+        const localHadNewerOrExtra = (localCandidate.updatedAt || 0) > cloudUpdatedAt
+          || JSON.stringify(mergedPortable.dailyRecords) !== JSON.stringify(cloudState.dailyRecords || {})
+          || (mergedPortable.customTracks.length !== (Array.isArray(cloudState.customTracks) ? cloudState.customTracks.length : 0));
+        if (localHadNewerOrExtra) {
+          await pushStateToCloudNow();
+        }
+        return { ok: true, direction: 'merged' };
+      } catch (err) {
+        console.error('[Store.syncFromCloud] Error:', err);
+        return { ok: false, error: (err && err.message) || 'sync_error' };
+      } finally {
+        if (cloudSyncInFlightUid === cleanUid) {
+          cloudSyncInFlightUid = null;
+          cloudSyncPromise = null;
+        }
+      }
+    })();
+
+    return cloudSyncPromise;
+  }
+
+  function writeStateToLocalStorage() {
     try {
       localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+      return true;
     } catch {
-      // Ignore quota errors gracefully
+      // QuotaExceededError fallback: strip cached seed/community posts and retry so user study data is never lost
+      try {
+        const compact = { ...state, community: { postsByTrack: {} } };
+        localStorage.setItem(STORAGE_KEY, JSON.stringify(compact));
+        return true;
+      } catch {
+        return false;
+      }
     }
+  }
+
+  function save(notify = true, options) {
+    const opts = options || {};
+    if (!opts.skipTimestamp) {
+      state.updatedAt = Date.now();
+    }
+
+    writeStateToLocalStorage();
+
+    if (state.auth && state.auth.signedIn && state.auth.uid) {
+      saveProfileSnapshot(state.auth.uid, state.auth.email, state.profile);
+      saveUserLocalBackup(state.auth.uid, extractSyncPayload(state));
+      if (!opts.skipCloud && cloudSyncedUid === state.auth.uid) {
+        if (opts.keepalive) {
+          pushStateToCloudNow({ keepalive: true });
+        } else {
+          scheduleCloudPush();
+        }
+      }
+    }
+
     if (notify) {
       listeners.forEach((fn) => {
         try { fn(state); } catch (e) { console.error(e); }
@@ -809,7 +1224,7 @@
       tier,
       upgradedAt: tier === 'free' ? null : Date.now()
     };
-    save(true);
+    save(true, { skipCloud: true, skipTimestamp: true });
   }
 
   function getActiveDday() {
@@ -925,6 +1340,9 @@
   }
 
   function setAuthUser({ provider, uid, email, name, photoURL, isReturningUser }) {
+    const prevOwnerUid = (state.profile && state.profile.ownerUid) || '';
+    const isAccountSwitch = Boolean(prevOwnerUid && uid && prevOwnerUid !== uid);
+
     state.auth = {
       signedIn: true,
       provider: provider || 'google',
@@ -935,6 +1353,15 @@
       signedInAt: Date.now()
     };
 
+    // If switching between two accounts on the same browser, immediately restore this UID's local backup if present
+    if (isAccountSwitch) {
+      resetCloudSyncState();
+      const backup = loadUserLocalBackup(uid);
+      if (backup) {
+        applyPortableState(backup, uid);
+      }
+    }
+
     const snap = getProfileSnapshot(uid, email);
     if (snap && snap.onboarded) {
       // Restore exact saved profile for this account -> skip onboarding & preserve locked nickname
@@ -943,8 +1370,18 @@
       state.profile.nicknameUpdatedAt = typeof snap.nicknameUpdatedAt === 'number'
         ? snap.nicknameUpdatedAt
         : (state.profile.nicknameUpdatedAt || Date.now());
-      state.profile.trackId = snap.trackId || state.profile.trackId || 'cpa';
-      state.profile.activeExamStage = snap.activeExamStage || state.profile.activeExamStage || '1st';
+      // Only apply snap.trackId if it's still valid (built-in or in customTracks)
+      const snapTrack = snap.trackId || '';
+      const snapTrackValid = snapTrack && (
+        Boolean(window.ExamLog.Tracks.TRACKS[snapTrack]) ||
+        (Array.isArray(state.customTracks) && state.customTracks.some((t) => t.id === snapTrack))
+      );
+      if (snapTrackValid) {
+        state.profile.trackId = snapTrack;
+        state.profile.activeExamStage = snap.activeExamStage || state.profile.activeExamStage || '1st';
+      }
+      if (snap.theme) state.profile.theme = snap.theme;
+      if (typeof snap.customBadge === 'string') state.profile.customBadge = snap.customBadge;
       if (snap.avatarUrl) state.profile.avatarUrl = snap.avatarUrl;
       else if (photoURL && !state.profile.avatarUrl) state.profile.avatarUrl = photoURL;
       state.profile.onboarded = true;
@@ -975,11 +1412,20 @@
       }
     }
 
-    save(true);
+    if (typeof document !== 'undefined' && document.documentElement) {
+      document.documentElement.setAttribute('data-theme', state.profile.theme || 'crimson');
+    }
+
+    // Do NOT bump updatedAt or push before syncFromCloud completes
+    save(true, { skipCloud: true, skipTimestamp: true });
   }
 
   function clearAuthUser() {
     saveProfileSnapshotForCurrentUser();
+    if (state.auth && state.auth.uid) {
+      saveUserLocalBackup(state.auth.uid, extractSyncPayload(state));
+    }
+    resetCloudSyncState();
     state.auth = {
       signedIn: false,
       provider: null,
@@ -989,7 +1435,7 @@
       photoURL: '',
       signedInAt: null
     };
-    save(true);
+    save(true, { skipCloud: true, skipTimestamp: true });
   }
 
   function setSubjectPlannedMin(dateKey, subjectId, minutes) {
@@ -1167,6 +1613,9 @@
     save,
     subscribe,
     replaceState,
+    syncFromCloud,
+    flushCloudPush,
+    resetCloudSyncState,
     getDayRecord,
     getWeeklySlots,
     getMonthlySlots,
