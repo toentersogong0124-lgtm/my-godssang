@@ -607,7 +607,10 @@
 
     const sessionEl = container.querySelector('#liveSessionElapsed');
     if (sessionEl) {
-      sessionEl.textContent = `집중 +${DateUtils.formatHMS(TimerEngine.getActiveSessionElapsedSec())}`;
+      const paused = typeof TimerEngine.isAwayPaused === 'function' && TimerEngine.isAwayPaused();
+      sessionEl.textContent = paused
+        ? `⏸ 화면 이탈 일시정지 (+${DateUtils.formatHMS(TimerEngine.getActiveSessionElapsedSec())})`
+        : `집중 +${DateUtils.formatHMS(TimerEngine.getActiveSessionElapsedSec())}`;
     }
 
     const subClock = container.querySelector(`[data-subject-clock="${active.subjectId}"]`);

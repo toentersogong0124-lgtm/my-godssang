@@ -757,6 +757,8 @@
     ink: '#111318'
   };
 
+  const TIMETABLE_COLOR_KEYS = ['crimson', 'blue', 'emerald', 'amber', 'violet', 'teal', 'pink', 'ink'];
+
   function hexToTimetableColorKey(hex) {
     const clean = String(hex || '').trim().toLowerCase();
     if (clean === '#e11d48' || clean === '#be123c' || clean === '#f43f5e') return 'crimson';
@@ -776,6 +778,40 @@
 
   function stripParenthetical(text) {
     return normalizeSubjectLabel(String(text || '').replace(/\([^)]*\)/g, ''));
+  }
+
+  function compactSubjectLabel(text) {
+    return String(text || '')
+      .trim()
+      .toLowerCase()
+      .replace(/[\s·•.,\-_/()[\]]+/g, '');
+  }
+
+  function expandExamAbbreviations(compactText) {
+    return String(compactText || '')
+      .replace(/감평/g, '감정평가')
+      .replace(/행쟁/g, '행정쟁송')
+      .replace(/민소/g, '민사소송')
+      .replace(/형소/g, '형사소송')
+      .replace(/재관/g, '재무관리')
+      .replace(/부학/g, '부동산학')
+      .replace(/경원/g, '경제원론')
+      .replace(/세개/g, '세법개론')
+      .replace(/재회/g, '재무회계')
+      .replace(/원관/g, '원가관리');
+  }
+
+  function canonicalTitleKey(text) {
+    return expandExamAbbreviations(compactSubjectLabel(text));
+  }
+
+  function hashColorIndex(str) {
+    let h = 2166136261;
+    for (let i = 0; i < str.length; i++) {
+      h ^= str.charCodeAt(i);
+      h = Math.imul(h, 16777619);
+    }
+    return Math.abs(h) % TIMETABLE_COLOR_KEYS.length;
   }
 
   /**
@@ -820,11 +856,59 @@
     return all;
   }
 
+  /**
+   * Assigns distinct, collision-free timetable color keys across all subjects in a track
+   * (active stage first, then remaining stages) while honoring explicit user overrides.
+   */
+  function buildTrackSubjectColorMap(trackId) {
+    const colorMap = (state.subjectColorMap && typeof state.subjectColorMap === 'object') ? state.subjectColorMap : {};
+    const activeSubs = getSubjects(trackId, state.profile.activeExamStage);
+    const allSubs = getAllSubjectsForTrack(trackId);
+    const ordered = [];
+    const seen = new Set();
+    [...activeSubs, ...allSubs].forEach((sub) => {
+      if (sub && !seen.has(sub.id)) {
+        seen.add(sub.id);
+        ordered.push(sub);
+      }
+    });
+
+    const assigned = new Map();
+    const used = new Set();
+
+    // Pass 1: honor explicit user overrides first
+    ordered.forEach((sub) => {
+      const ov = colorMap[`sub:${sub.id}`];
+      if (ov && TIMETABLE_COLOR_HEX[ov]) {
+        assigned.set(sub.id, ov);
+        used.add(ov);
+      }
+    });
+
+    // Pass 2: assign default subject color or next unused color to prevent 1st/2nd stage collisions
+    ordered.forEach((sub) => {
+      if (assigned.has(sub.id)) return;
+      const pref = hexToTimetableColorKey(sub.color);
+      if (!used.has(pref)) {
+        assigned.set(sub.id, pref);
+        used.add(pref);
+      } else {
+        const free = TIMETABLE_COLOR_KEYS.find((k) => !used.has(k)) || pref;
+        assigned.set(sub.id, free);
+        used.add(free);
+      }
+    });
+
+    return assigned;
+  }
+
   function getSubjectColorKey(subject) {
     if (!subject) return 'crimson';
     const colorMap = (state.subjectColorMap && typeof state.subjectColorMap === 'object') ? state.subjectColorMap : {};
     const overrideKey = colorMap[`sub:${subject.id}`];
     if (overrideKey && TIMETABLE_COLOR_HEX[overrideKey]) return overrideKey;
+    const trackMap = buildTrackSubjectColorMap(state.profile.trackId);
+    if (trackMap.has(subject.id)) return trackMap.get(subject.id);
     return hexToTimetableColorKey(subject.color);
   }
 
@@ -834,7 +918,8 @@
       if (byId) return byId;
     }
     const normTitle = normalizeSubjectLabel(title);
-    if (!normTitle) return null;
+    const compactTitle = canonicalTitleKey(title);
+    if (!compactTitle) return null;
 
     const activeStageSubs = getSubjects(state.profile.trackId, state.profile.activeExamStage);
     const allTrackSubs = getAllSubjectsForTrack(state.profile.trackId);
@@ -847,22 +932,43 @@
       }
     });
 
-    // 1) Exact full name or base name match
+    // 1) Exact full name or base name match (ignoring spaces & expanding Korean exam abbreviations)
     for (const sub of candidates) {
-      const full = normalizeSubjectLabel(sub.name);
-      const base = stripParenthetical(sub.name);
-      if (normTitle === full || (base && normTitle === base)) {
+      const fullC = canonicalTitleKey(sub.name);
+      const baseC = canonicalTitleKey(stripParenthetical(sub.name));
+      if (compactTitle === fullC || (baseC && compactTitle === baseC)) {
         return sub;
       }
     }
-    // 2) Longest subject name / base name contained inside block title (e.g., "회계학 기출" -> "회계학")
-    const sorted = [...candidates].sort((a, b) => stripParenthetical(b.name).length - stripParenthetical(a.name).length);
+
+    // 2) Longest subject name / base name contained inside block title (e.g., "회계학 기출" -> "회계학", "감평 실무 모고" -> "감정평가실무")
+    const sorted = [...candidates].sort((a, b) => canonicalTitleKey(stripParenthetical(b.name)).length - canonicalTitleKey(stripParenthetical(a.name)).length);
     for (const sub of sorted) {
-      const full = normalizeSubjectLabel(sub.name);
-      const base = stripParenthetical(sub.name);
-      if (full && normTitle.includes(full)) return sub;
-      if (base && base.length >= 2 && normTitle.includes(base)) return sub;
+      const fullC = canonicalTitleKey(sub.name);
+      const baseC = canonicalTitleKey(stripParenthetical(sub.name));
+      if (fullC && fullC.length >= 2 && compactTitle.includes(fullC)) return sub;
+      if (baseC && baseC.length >= 2 && compactTitle.includes(baseC)) return sub;
     }
+
+    // 3) Unambiguous prefix match (e.g., "경제" -> "경제학원론", "경제 기출" -> "경제학원론", "부동산" -> "부동산학원론")
+    const activeIds = new Set(activeStageSubs.map((s) => s.id));
+    const firstToken = canonicalTitleKey((normTitle.split(/\s+/)[0]) || '');
+    const prefixQueries = [];
+    if (compactTitle.length >= 2) prefixQueries.push(compactTitle);
+    if (firstToken.length >= 2 && firstToken !== compactTitle) prefixQueries.push(firstToken);
+
+    for (const q of prefixQueries) {
+      const matches = candidates.filter((sub) => {
+        const baseC = canonicalTitleKey(stripParenthetical(sub.name));
+        return baseC && baseC.startsWith(q);
+      });
+      if (matches.length === 1) return matches[0];
+      if (matches.length > 1) {
+        const activeMatches = matches.filter((m) => activeIds.has(m.id));
+        if (activeMatches.length === 1) return activeMatches[0];
+      }
+    }
+
     return null;
   }
 
@@ -870,21 +976,82 @@
     const isObj = blockOrTitle && typeof blockOrTitle === 'object';
     const title = isObj ? blockOrTitle.title : blockOrTitle;
     const subjectId = isObj ? (blockOrTitle.subjectId || explicitSubjectId) : explicitSubjectId;
-    const fallbackColor = (isObj && blockOrTitle.color && TIMETABLE_COLOR_HEX[blockOrTitle.color])
-      ? blockOrTitle.color
-      : 'crimson';
 
     const colorMap = (state.subjectColorMap && typeof state.subjectColorMap === 'object') ? state.subjectColorMap : {};
+    const trackColorMap = buildTrackSubjectColorMap(state.profile.trackId);
+
     const matched = matchSubjectForTimetable(title, subjectId);
     if (matched) {
-      return getSubjectColorKey(matched);
+      return trackColorMap.get(matched.id) || getSubjectColorKey(matched);
     }
 
     const normTitle = normalizeSubjectLabel(title);
-    if (normTitle && colorMap[`title:${normTitle}`] && TIMETABLE_COLOR_HEX[colorMap[`title:${normTitle}`]]) {
-      return colorMap[`title:${normTitle}`];
+    const compact = canonicalTitleKey(title);
+    if (!compact) return 'crimson';
+
+    const directOverride = colorMap[`title:${compact}`] || (normTitle ? colorMap[`title:${normTitle}`] : null);
+    if (directOverride && TIMETABLE_COLOR_HEX[directOverride]) {
+      return directOverride;
     }
-    return fallbackColor;
+
+    // Auto-assign distinct, unified colors for all non-preset titles (e.g. "중급회계", "원가회계", "헬스")
+    // while avoiding colors already used by matched subjects or explicit overrides in the timetable.
+    const usedColors = new Set();
+    const unmatchedTitles = [];
+    const seenTitles = new Set();
+
+    const inspectBlock = (blk) => {
+      if (!blk || !blk.title) return;
+      const m = matchSubjectForTimetable(blk.title, blk.subjectId);
+      if (m) {
+        const c = trackColorMap.get(m.id) || getSubjectColorKey(m);
+        if (c) usedColors.add(c);
+        return;
+      }
+      const cKey = canonicalTitleKey(blk.title);
+      if (!cKey) return;
+      const nKey = normalizeSubjectLabel(blk.title);
+      const ov = colorMap[`title:${cKey}`] || (nKey ? colorMap[`title:${nKey}`] : null);
+      if (ov && TIMETABLE_COLOR_HEX[ov]) {
+        usedColors.add(ov);
+        return;
+      }
+      if (!seenTitles.has(cKey)) {
+        seenTitles.add(cKey);
+        unmatchedTitles.push(cKey);
+      }
+    };
+
+    Object.keys(state.weeklyTimetables || {}).sort().forEach((wk) => {
+      const list = state.weeklyTimetables[wk];
+      if (Array.isArray(list)) list.forEach(inspectBlock);
+    });
+    Object.keys(state.dailyRecords || {}).sort().forEach((dk) => {
+      const rec = state.dailyRecords[dk];
+      if (rec && Array.isArray(rec.timetableBlocks)) rec.timetableBlocks.forEach(inspectBlock);
+    });
+
+    if (!seenTitles.has(compact)) {
+      seenTitles.add(compact);
+      unmatchedTitles.push(compact);
+    }
+
+    const titleAssignments = new Map();
+    unmatchedTitles.forEach((tKey) => {
+      const startIdx = hashColorIndex(tKey);
+      let picked = TIMETABLE_COLOR_KEYS[startIdx];
+      for (let offset = 0; offset < TIMETABLE_COLOR_KEYS.length; offset++) {
+        const cand = TIMETABLE_COLOR_KEYS[(startIdx + offset) % TIMETABLE_COLOR_KEYS.length];
+        if (!usedColors.has(cand)) {
+          picked = cand;
+          break;
+        }
+      }
+      usedColors.add(picked);
+      titleAssignments.set(tKey, picked);
+    });
+
+    return titleAssignments.get(compact) || TIMETABLE_COLOR_KEYS[hashColorIndex(compact)];
   }
 
   function setSubjectTimetableColor(title, subjectId, colorKey) {
@@ -894,11 +1061,11 @@
     }
 
     const matched = matchSubjectForTimetable(title, subjectId);
-    const normTitle = normalizeSubjectLabel(title);
+    const compact = canonicalTitleKey(title);
     if (matched) {
       state.subjectColorMap[`sub:${matched.id}`] = colorKey;
-    } else if (normTitle) {
-      state.subjectColorMap[`title:${normTitle}`] = colorKey;
+    } else if (compact) {
+      state.subjectColorMap[`title:${compact}`] = colorKey;
     }
 
     // Propagate the unified color to all existing weekly & daily timetable blocks of the same subject/title
@@ -908,7 +1075,7 @@
         const blkMatch = matchSubjectForTimetable(blk.title, blk.subjectId);
         return Boolean(blkMatch && blkMatch.id === matched.id);
       }
-      return Boolean(normTitle && normalizeSubjectLabel(blk.title) === normTitle);
+      return Boolean(compact && canonicalTitleKey(blk.title) === compact);
     };
 
     Object.keys(state.weeklyTimetables || {}).forEach((wk) => {

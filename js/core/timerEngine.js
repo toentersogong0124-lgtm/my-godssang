@@ -6,7 +6,61 @@
   const tickListeners = new Set();
   const awayListeners = new Set();
   let intervalId = null;
-  let hiddenAtMs = null;
+  let blurCheckTimeout = null;
+  let windowFocused = true;
+  let lastCheckpointMs = 0;
+  let lastHeartbeatSaveMs = 0;
+
+  const CHECKPOINT_INTERVAL_MS = 30 * 1000;
+  const HEARTBEAT_SAVE_INTERVAL_MS = 5 * 1000;
+  const SLEEP_GAP_MS = 15 * 1000;
+
+  function isPageHidden() {
+    return typeof document !== 'undefined' && Boolean(document.hidden);
+  }
+
+  function isAwayPaused() {
+    const active = window.ExamLog.Store && window.ExamLog.Store.getState().activeTimer;
+    return Boolean(active && typeof active.awaySince === 'number' && active.awaySince > 0);
+  }
+
+  function notifyTickListeners() {
+    tickListeners.forEach((fn) => {
+      try { fn(); } catch (e) { console.error(e); }
+    });
+  }
+
+  function emitAwayNotification(awaySec, subjectId) {
+    if (awaySec < 2) return;
+    const Store = window.ExamLog.Store;
+    Store.recordAwayLog({
+      durationSec: awaySec,
+      status: 'blocked',
+      subjectId
+    });
+    const fire = () => {
+      awayListeners.forEach((fn) => {
+        try {
+          fn({ awaySec, subjectId });
+        } catch (e) {
+          console.error(e);
+        }
+      });
+    };
+    if (awayListeners.size > 0) {
+      fire();
+    } else {
+      // Allow app.js bootstrap to attach onAwayReturn listener right after init()
+      setTimeout(fire, 60);
+    }
+  }
+
+  function stopLoop() {
+    if (intervalId) {
+      clearInterval(intervalId);
+      intervalId = null;
+    }
+  }
 
   /**
    * Splits elapsed duration across midnight boundaries accurately so
@@ -37,20 +91,34 @@
     }
   }
 
+  function getEffectiveNowForActive(active) {
+    if (!active) return Date.now();
+    // Frozen while away: never count any time past already-committed startedAt
+    if (typeof active.awaySince === 'number' && active.awaySince > 0) {
+      return active.startedAt;
+    }
+    const now = Date.now();
+    // If OS/browser froze JS execution without firing visibilitychange, cap at last verified heartbeat
+    if (typeof active.lastHeartbeatAt === 'number' && active.lastHeartbeatAt > 0 && now - active.lastHeartbeatAt >= SLEEP_GAP_MS) {
+      return Math.max(active.startedAt, active.lastHeartbeatAt);
+    }
+    return now;
+  }
+
   function getActiveElapsedForDate(dateKey, subjectId) {
     const state = window.ExamLog.Store.getState();
     const active = state.activeTimer;
     if (!active || active.subjectId !== subjectId) return 0;
 
-    const now = Date.now();
+    const effectiveNow = getEffectiveNowForActive(active);
     const startMs = active.startedAt;
-    if (now <= startMs) return 0;
+    if (effectiveNow <= startMs) return 0;
 
     const targetStart = window.ExamLog.DateUtils.parseDateKey(dateKey).getTime();
     const targetEnd = targetStart + 86400000;
 
     const overlapStart = Math.max(startMs, targetStart);
-    const overlapEnd = Math.min(now, targetEnd);
+    const overlapEnd = Math.min(effectiveNow, targetEnd);
     if (overlapEnd <= overlapStart) return 0;
     return Math.floor((overlapEnd - overlapStart) / 1000);
   }
@@ -126,29 +194,155 @@
     return total;
   }
 
-  let lastCheckpointMs = 0;
-  const CHECKPOINT_INTERVAL_MS = 30 * 1000;
+  /**
+   * Freezes the active timer the exact moment the user leaves the web app
+   * (tab switch, app switch, screen lock, Split View blur, or page unload).
+   * Persists awaySince in localStorage so Safari tab reloads or delayed pagehide
+   * events can never leak background time into study records.
+   */
+  function enterAwayState(reason, options) {
+    const opts = options || {};
+    const Store = window.ExamLog.Store;
+    const state = Store.getState();
+    const active = state.activeTimer;
+
+    if (!active) {
+      if (opts.keepalive && typeof Store.flushCloudPush === 'function') {
+        Store.flushCloudPush({ keepalive: true });
+      }
+      return false;
+    }
+
+    // Already frozen: never re-commit or shift awaySince!
+    if (typeof active.awaySince === 'number' && active.awaySince > 0) {
+      stopLoop();
+      if (opts.keepalive && typeof Store.flushCloudPush === 'function') {
+        Store.flushCloudPush({ keepalive: true });
+      }
+      return false;
+    }
+
+    const now = Date.now();
+    const maxVerifiedEnd = (typeof active.lastHeartbeatAt === 'number' && active.lastHeartbeatAt > 0)
+      ? Math.min(now, active.lastHeartbeatAt + 3000)
+      : now;
+    const commitEnd = Math.max(active.startedAt, maxVerifiedEnd);
+    const commitSec = Math.floor((commitEnd - active.startedAt) / 1000);
+    if (commitSec > 0) {
+      const exactEnd = active.startedAt + commitSec * 1000;
+      allocateAcrossDays(active.startedAt, exactEnd, active.subjectId);
+      active.sessionAccumulatedSec = (active.sessionAccumulatedSec || 0) + commitSec;
+      active.startedAt = exactEnd;
+    }
+
+    active.awaySince = now;
+    active.awayReason = reason || 'hidden';
+    active.lastHeartbeatAt = now;
+    lastCheckpointMs = now;
+    stopLoop();
+
+    Store.save(false, opts.keepalive ? { keepalive: true } : undefined);
+    if (opts.keepalive && typeof Store.flushCloudPush === 'function') {
+      Store.flushCloudPush({ keepalive: true });
+    }
+    updateDocumentTitle();
+    notifyTickListeners();
+    return true;
+  }
 
   /**
-   * Flushes elapsed seconds of the currently running timer into dailyRecords
-   * without stopping the timer, so study progress survives crashes, reloads, and device switches.
+   * Resumes a frozen timer when the user genuinely returns to the foreground,
+   * excluding the entire away duration from study time.
+   */
+  function exitAwayState() {
+    if (isPageHidden()) return false;
+    const Store = window.ExamLog.Store;
+    const state = Store.getState();
+    const active = state.activeTimer;
+    if (!active) return false;
+
+    const now = Date.now();
+    let awaySec = 0;
+    let recovered = false;
+
+    if (typeof active.awaySince === 'number' && active.awaySince > 0) {
+      awaySec = Math.max(0, Math.floor((now - active.awaySince) / 1000));
+      active.awaySince = null;
+      active.awayReason = null;
+      active.startedAt = now;
+      active.lastHeartbeatAt = now;
+      lastCheckpointMs = now;
+      lastHeartbeatSaveMs = now;
+      recovered = true;
+    } else if (typeof active.lastHeartbeatAt === 'number' && active.lastHeartbeatAt > 0 && now - active.lastHeartbeatAt >= SLEEP_GAP_MS) {
+      // Recovered after unannounced OS sleep or Safari tab eviction
+      const commitSec = Math.floor((active.lastHeartbeatAt - active.startedAt) / 1000);
+      if (commitSec > 0) {
+        const exactEnd = active.startedAt + commitSec * 1000;
+        allocateAcrossDays(active.startedAt, exactEnd, active.subjectId);
+        active.sessionAccumulatedSec = (active.sessionAccumulatedSec || 0) + commitSec;
+      }
+      awaySec = Math.max(0, Math.floor((now - active.lastHeartbeatAt) / 1000));
+      active.startedAt = now;
+      active.lastHeartbeatAt = now;
+      lastCheckpointMs = now;
+      lastHeartbeatSaveMs = now;
+      recovered = true;
+    } else if (!active.lastHeartbeatAt && now - active.startedAt >= SLEEP_GAP_MS) {
+      // Legacy activeTimer loaded from storage without heartbeat -> do not trust stale gap
+      awaySec = Math.max(0, Math.floor((now - active.startedAt) / 1000));
+      active.startedAt = now;
+      active.lastHeartbeatAt = now;
+      lastCheckpointMs = now;
+      lastHeartbeatSaveMs = now;
+      recovered = true;
+    }
+
+    if (!recovered) {
+      ensureLoop();
+      return false;
+    }
+
+    Store.save(true);
+    ensureLoop();
+    updateDocumentTitle();
+    notifyTickListeners();
+    emitAwayNotification(awaySec, active.subjectId);
+    return true;
+  }
+
+  /**
+   * Flushes elapsed foreground seconds of the currently running timer into dailyRecords
+   * without stopping the timer, so study progress survives crashes and device switches.
+   * Strictly refuses to commit while away, hidden, unfocused, or after a sleep gap.
    */
   function checkpointActiveTimer(options) {
     const opts = options || {};
     const Store = window.ExamLog.Store;
     const state = Store.getState();
-    if (!state.activeTimer) return false;
+    const active = state.activeTimer;
+    if (!active) return false;
+    if (isPageHidden() || !windowFocused) return false;
+    if (typeof active.awaySince === 'number' && active.awaySince > 0) return false;
 
     const now = Date.now();
-    const elapsedMs = now - state.activeTimer.startedAt;
+    if (typeof active.lastHeartbeatAt === 'number' && active.lastHeartbeatAt > 0 && now - active.lastHeartbeatAt >= SLEEP_GAP_MS) {
+      exitAwayState();
+      return false;
+    }
+
+    const elapsedMs = now - active.startedAt;
     if (elapsedMs < 1000) return false;
 
     // Move full seconds into dailyRecords and advance startedAt cleanly
-    const commitMs = Math.floor(elapsedMs / 1000) * 1000;
-    const commitEnd = state.activeTimer.startedAt + commitMs;
-    allocateAcrossDays(state.activeTimer.startedAt, commitEnd, state.activeTimer.subjectId);
-    state.activeTimer.startedAt = commitEnd;
+    const commitSec = Math.floor(elapsedMs / 1000);
+    const commitEnd = active.startedAt + commitSec * 1000;
+    allocateAcrossDays(active.startedAt, commitEnd, active.subjectId);
+    active.sessionAccumulatedSec = (active.sessionAccumulatedSec || 0) + commitSec;
+    active.startedAt = commitEnd;
+    active.lastHeartbeatAt = now;
     lastCheckpointMs = now;
+    lastHeartbeatSaveMs = now;
     Store.save(false, opts.keepalive ? { keepalive: true } : undefined);
     return true;
   }
@@ -156,13 +350,17 @@
   function commitActiveTimer(notify = false) {
     const Store = window.ExamLog.Store;
     const state = Store.getState();
-    if (!state.activeTimer) return null;
-
     const prev = state.activeTimer;
-    const now = Date.now();
-    allocateAcrossDays(prev.startedAt, now, prev.subjectId);
+    if (!prev) return null;
+
+    const effectiveEnd = getEffectiveNowForActive(prev);
+    if (effectiveEnd > prev.startedAt) {
+      allocateAcrossDays(prev.startedAt, effectiveEnd, prev.subjectId);
+    }
     state.activeTimer = null;
     lastCheckpointMs = 0;
+    lastHeartbeatSaveMs = 0;
+    stopLoop();
     Store.save(notify);
     updateDocumentTitle();
 
@@ -200,12 +398,18 @@
     }
 
     const now = Date.now();
+    windowFocused = true;
     state.activeTimer = {
       subjectId,
       trackId: state.profile.trackId,
-      startedAt: now
+      startedAt: now,
+      lastHeartbeatAt: now,
+      awaySince: null,
+      awayReason: null,
+      sessionAccumulatedSec: 0
     };
     lastCheckpointMs = now;
+    lastHeartbeatSaveMs = now;
     Store.save(true);
     ensureLoop();
     updateDocumentTitle();
@@ -221,13 +425,20 @@
   function getActiveSessionElapsedSec() {
     const active = window.ExamLog.Store.getState().activeTimer;
     if (!active) return 0;
-    return Math.max(0, Math.floor((Date.now() - active.startedAt) / 1000));
+    const acc = active.sessionAccumulatedSec || 0;
+    const effectiveNow = getEffectiveNowForActive(active);
+    const live = Math.max(0, Math.floor((effectiveNow - active.startedAt) / 1000));
+    return acc + live;
   }
 
   function updateDocumentTitle() {
     const state = window.ExamLog.Store.getState();
     if (!state.activeTimer) {
       document.title = '나의 GOD生 — 전문직·대학생 공부시간 타이머 & 플래너';
+      return;
+    }
+    if (isAwayPaused()) {
+      document.title = '⏸ 화면 이탈 일시정지 | 나의 GOD生';
       return;
     }
     const sub = window.ExamLog.Store.findSubjectById(state.activeTimer.subjectId);
@@ -253,22 +464,56 @@
   }
 
   function ensureLoop() {
-    const active = window.ExamLog.Store.getState().activeTimer;
-    if (active && !intervalId) {
-      if (!lastCheckpointMs) lastCheckpointMs = Date.now();
-      intervalId = setInterval(() => {
-        const now = Date.now();
-        if (now - lastCheckpointMs >= CHECKPOINT_INTERVAL_MS) {
-          checkpointActiveTimer();
-        }
-        updateDocumentTitle();
-        tickListeners.forEach((fn) => {
-          try { fn(); } catch (e) { console.error(e); }
-        });
-      }, 1000);
-    } else if (!active && intervalId) {
-      clearInterval(intervalId);
-      intervalId = null;
+    const Store = window.ExamLog.Store;
+    const active = Store.getState().activeTimer;
+    if (active && !isAwayPaused() && !isPageHidden() && windowFocused) {
+      if (!intervalId) {
+        if (!lastCheckpointMs) lastCheckpointMs = Date.now();
+        if (!lastHeartbeatSaveMs) lastHeartbeatSaveMs = Date.now();
+        intervalId = setInterval(() => {
+          const st = Store.getState();
+          const cur = st.activeTimer;
+          if (!cur) {
+            stopLoop();
+            return;
+          }
+          if (isPageHidden()) {
+            enterAwayState('hidden', { keepalive: true });
+            return;
+          }
+          if (typeof document !== 'undefined' && typeof document.hasFocus === 'function' && !document.hasFocus()) {
+            windowFocused = false;
+            enterAwayState('blur');
+            return;
+          }
+          if (isAwayPaused()) {
+            stopLoop();
+            return;
+          }
+
+          const now = Date.now();
+          // Catch unannounced OS sleep / JS freeze gaps (>= 15s between 1s ticks)
+          if (typeof cur.lastHeartbeatAt === 'number' && cur.lastHeartbeatAt > 0 && now - cur.lastHeartbeatAt >= SLEEP_GAP_MS) {
+            exitAwayState();
+            return;
+          }
+
+          cur.lastHeartbeatAt = now;
+
+          if (now - lastCheckpointMs >= CHECKPOINT_INTERVAL_MS) {
+            checkpointActiveTimer();
+          } else if (now - lastHeartbeatSaveMs >= HEARTBEAT_SAVE_INTERVAL_MS) {
+            // Persist fresh foreground heartbeat locally without spamming cloud sync
+            lastHeartbeatSaveMs = now;
+            Store.save(false, { skipCloud: true, skipTimestamp: true });
+          }
+
+          updateDocumentTitle();
+          notifyTickListeners();
+        }, 1000);
+      }
+    } else {
+      stopLoop();
     }
   }
 
@@ -278,71 +523,97 @@
   }
 
   function init() {
-    ensureLoop();
+    windowFocused = !isPageHidden();
+    const state = window.ExamLog.Store.getState();
+
+    // Reconcile persisted activeTimer immediately on load / Safari tab reload
+    if (state.activeTimer) {
+      if (isPageHidden()) {
+        enterAwayState('hidden');
+      } else {
+        const recovered = exitAwayState();
+        if (!recovered) {
+          state.activeTimer.lastHeartbeatAt = Date.now();
+          ensureLoop();
+        }
+      }
+    } else {
+      ensureLoop();
+    }
     updateDocumentTitle();
 
     const flushBeforeExit = () => {
-      checkpointActiveTimer({ keepalive: true });
-      if (window.ExamLog.Store && typeof window.ExamLog.Store.flushCloudPush === 'function') {
-        window.ExamLog.Store.flushCloudPush({ keepalive: true });
-      }
+      enterAwayState('pagehide', { keepalive: true });
     };
     window.addEventListener('pagehide', flushBeforeExit);
     window.addEventListener('beforeunload', flushBeforeExit);
+    window.addEventListener('freeze', () => {
+      enterAwayState('hidden', { keepalive: true });
+    });
 
-    window.addEventListener('visibilitychange', () => {
-      const Store = window.ExamLog.Store;
-      const state = Store.getState();
-
-      // Always enforced on web: cannot be disabled by users
-      if (document.hidden) {
-        if (state.activeTimer) {
-          checkpointActiveTimer({ keepalive: true });
-          hiddenAtMs = Date.now();
-        } else if (typeof Store.flushCloudPush === 'function') {
-          Store.flushCloudPush({ keepalive: true });
-        }
-        return;
-      }
-
-      // Returned to app
-      updateDocumentTitle();
-      tickListeners.forEach((fn) => {
-        try { fn(); } catch {}
-      });
-
-      if (hiddenAtMs && state.activeTimer) {
-        const awaySec = Math.floor((Date.now() - hiddenAtMs) / 1000);
-        hiddenAtMs = null;
-
-        if (awaySec >= 2) {
-          deductFromActiveSession(awaySec);
-          Store.recordAwayLog({
-            durationSec: awaySec,
-            status: 'blocked',
-            subjectId: state.activeTimer.subjectId
-          });
-          awayListeners.forEach((fn) => {
-            try {
-              fn({
-                awaySec,
-                subjectId: state.activeTimer.subjectId
-              });
-            } catch (e) {
-              console.error(e);
-            }
-          });
-        }
-      } else {
-        hiddenAtMs = null;
+    window.addEventListener('pageshow', () => {
+      if (!isPageHidden()) {
+        windowFocused = true;
+        exitAwayState();
       }
     });
+
+    window.addEventListener('visibilitychange', () => {
+      if (blurCheckTimeout) {
+        clearTimeout(blurCheckTimeout);
+        blurCheckTimeout = null;
+      }
+      if (isPageHidden()) {
+        windowFocused = false;
+        enterAwayState('hidden', { keepalive: true });
+        return;
+      }
+      // Returned to visible tab/app
+      windowFocused = true;
+      exitAwayState();
+      updateDocumentTitle();
+      notifyTickListeners();
+    });
+
+    // Detect iPad Split View / Slide Over / Desktop multi-window app switches
+    window.addEventListener('blur', () => {
+      if (blurCheckTimeout) clearTimeout(blurCheckTimeout);
+      blurCheckTimeout = setTimeout(() => {
+        blurCheckTimeout = null;
+        const stillUnfocused = isPageHidden() || (typeof document !== 'undefined' && typeof document.hasFocus === 'function' && !document.hasFocus());
+        if (!stillUnfocused) return;
+        windowFocused = false;
+        enterAwayState(isPageHidden() ? 'hidden' : 'blur');
+      }, 150);
+    });
+
+    window.addEventListener('focus', () => {
+      if (blurCheckTimeout) {
+        clearTimeout(blurCheckTimeout);
+        blurCheckTimeout = null;
+      }
+      if (isPageHidden()) return;
+      windowFocused = true;
+      exitAwayState();
+    });
+
+    // Extra safety for iPad Split View: tapping back inside the page immediately resumes
+    const handleUserReturnInteraction = () => {
+      if (isPageHidden()) return;
+      if (!windowFocused || isAwayPaused()) {
+        windowFocused = true;
+        exitAwayState();
+      }
+    };
+    window.addEventListener('pointerdown', handleUserReturnInteraction, { passive: true });
+    window.addEventListener('keydown', handleUserReturnInteraction, { passive: true });
   }
 
   window.ExamLog.TimerEngine = {
     init,
     startSubject,
     stop,
+    isAwayPaused,
     checkpointActiveTimer,
     onTick,
     onAwayReturn,

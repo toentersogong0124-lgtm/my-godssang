@@ -784,7 +784,18 @@
     const subChipsGroup = document.getElementById('ttSubjectChipsGroup');
     const subChipsEl = document.getElementById('ttSubjectChips');
     const stageSubs = Store.getSubjects(state.profile.trackId, state.profile.activeExamStage);
-    const chipSubjects = stageSubs.length > 0 ? stageSubs : Store.getAllSubjectsForTrack(state.profile.trackId);
+    const allTrackSubs = Store.getAllSubjectsForTrack(state.profile.trackId);
+    const seenChipIds = new Set();
+    const mergedTrackSubs = [];
+    [...stageSubs, ...allTrackSubs].forEach((sub) => {
+      if (sub && !seenChipIds.has(sub.id)) {
+        seenChipIds.add(sub.id);
+        mergedTrackSubs.push(sub);
+      }
+    });
+    const chipSubjects = (mergedTrackSubs.length > 0 && mergedTrackSubs.length <= 12)
+      ? mergedTrackSubs
+      : (stageSubs.length > 0 ? stageSubs : mergedTrackSubs);
     if (subChipsGroup && subChipsEl) {
       if (chipSubjects.length > 0) {
         subChipsGroup.style.display = 'flex';
@@ -1258,7 +1269,7 @@
         swRefreshing = true;
         window.location.reload();
       });
-      navigator.serviceWorker.register('./sw.js?v=20261230e').then((reg) => {
+      navigator.serviceWorker.register('./sw.js?v=20261230f').then((reg) => {
         reg.update().catch(() => {});
       }).catch(() => {});
     }
