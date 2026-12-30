@@ -9,6 +9,7 @@
   let unsubscribeMembership = null;
   let membershipSubscribedUid = null;
   let authResolved = false;
+  let interactiveAuthInProgress = false;
   let kakaoAuthInProgress = Boolean(typeof window !== 'undefined' && window.location && String(window.location.hash || '').startsWith('#kakao_auth='));
 
   function saveKnownMember(user) {
@@ -50,6 +51,10 @@
 
   function isAuthChecking() {
     return !authResolved || kakaoAuthInProgress;
+  }
+
+  function isAuthBusy() {
+    return kakaoAuthInProgress || interactiveAuthInProgress;
   }
 
   function stopMembershipListener() {
@@ -150,26 +155,31 @@
     if (!hash.startsWith('#kakao_auth=')) return false;
 
     const encoded = hash.slice('#kakao_auth='.length);
-    try {
-      window.history.replaceState({}, document.title, window.location.pathname + window.location.search);
-    } catch {
-      // ignore
-    }
-
     let payload = null;
     try {
       payload = JSON.parse(decodeURIComponent(encoded));
     } catch {
       pendingKakaoError = '카카오 로그인 응답을 해석하지 못했습니다. 다시 시도해 주세요.';
+      try {
+        window.history.replaceState({}, document.title, window.location.pathname + window.location.search);
+      } catch {}
       return false;
     }
 
     if (!payload || !payload.token || !Firebase || !Firebase.isReady()) {
       pendingKakaoError = '카카오 로그인을 완료하지 못했습니다. 다시 시도해 주세요.';
+      try {
+        window.history.replaceState({}, document.title, window.location.pathname + window.location.search);
+      } catch {}
       return false;
     }
 
     const res = await Firebase.signInWithKakaoCustomToken(payload);
+    try {
+      window.history.replaceState({}, document.title, window.location.pathname + window.location.search);
+    } catch {
+      // ignore
+    }
     if (!res.ok) {
       pendingKakaoError = res.error || '카카오 로그인에 실패했습니다.';
       return false;
@@ -226,12 +236,11 @@
     }, 2500);
 
     Firebase.resolveRedirectResult().then((res) => {
-      if (res && !res.ok && res.error && window.ExamLog.App) {
-        const errEl = document.getElementById('landingAuthError');
-        if (errEl) {
-          errEl.textContent = res.error;
-          errEl.style.display = 'block';
-        } else {
+      if (res && !res.ok && res.error) {
+        pendingKakaoError = res.error;
+        if (window.ExamLog.LandingView) {
+          window.ExamLog.LandingView.render();
+        } else if (window.ExamLog.App) {
           window.ExamLog.App.showToast(res.error);
         }
       }
@@ -296,34 +305,40 @@
       return { ok: false, error: 'Firebase 연결을 초기화하지 못했습니다. 페이지를 새로고침해 주세요.' };
     }
 
-    const res = await Firebase.signInWithGooglePopup(options);
-    if (!res.ok) return res;
+    interactiveAuthInProgress = true;
+    try {
+      const res = await Firebase.signInWithGooglePopup(options);
+      if (!res.ok) return res;
 
-    const ban = await Firebase.checkUserBanStatus(res.user.uid, res.user.email);
-    if (ban) {
-      currentBanInfo = ban;
-      renderBannedScreen(ban);
-      return { ok: false, error: `회원 자격이 박탈된 계정입니다. (${ban.reason || '운영 정책 위반'})` };
-    }
+      const ban = await Firebase.checkUserBanStatus(res.user.uid, res.user.email);
+      if (ban) {
+        currentBanInfo = ban;
+        renderBannedScreen(ban);
+        return { ok: false, error: `회원 자격이 박탈된 계정입니다. (${ban.reason || '운영 정책 위반'})` };
+      }
 
-    window.ExamLog.Store.setAuthUser({
-      provider: 'google',
-      uid: res.user.uid,
-      email: res.user.email,
-      name: res.user.name,
-      photoURL: res.user.photoURL,
-      isReturningUser: Boolean(res.user.isReturningUser)
-    });
-    const finalNick = window.ExamLog.Store.getState().profile.nickname;
-    if (finalNick && window.ExamLog.Store.getState().profile.onboarded && Firebase.updateDisplayName) {
-      Firebase.updateDisplayName(finalNick);
+      window.ExamLog.Store.setAuthUser({
+        provider: 'google',
+        uid: res.user.uid,
+        email: res.user.email,
+        name: res.user.name,
+        photoURL: res.user.photoURL,
+        isReturningUser: Boolean(res.user.isReturningUser)
+      });
+      const finalNick = window.ExamLog.Store.getState().profile.nickname;
+      if (finalNick && window.ExamLog.Store.getState().profile.onboarded && Firebase.updateDisplayName) {
+        Firebase.updateDisplayName(finalNick);
+      }
+      saveKnownMember({ ...res.user, nickname: finalNick });
+      return { ok: true, user: res.user };
+    } finally {
+      interactiveAuthInProgress = false;
     }
-    saveKnownMember({ ...res.user, nickname: finalNick });
-    return { ok: true, user: res.user };
   }
 
   function signInWithKakao(options) {
     const opts = options || {};
+    interactiveAuthInProgress = true;
     const url = opts.forceLogin ? '/api/kakao-login?prompt=login' : '/api/kakao-login';
     window.location.href = url;
     return { ok: true, redirecting: true };
@@ -344,6 +359,7 @@
   window.ExamLog.Auth = {
     initAuthListener,
     isAuthChecking,
+    isAuthBusy,
     saveKnownMember,
     getKnownMember,
     consumePendingKakaoError,

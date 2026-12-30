@@ -25,6 +25,7 @@
   let splashTimerId = null;
   let authMode = null; // 'login' | 'signup' (auto-detected on first signed-out render)
   let showLoginNickEditor = false;
+  let lastAuthError = '';
 
   function dismissSplash(overlay) {
     if (splashTimerId) {
@@ -128,6 +129,7 @@
     if (state.auth && state.auth.signedIn) {
       authMode = null;
       showLoginNickEditor = false;
+      lastAuthError = '';
       if (splashPhase === 'pending') {
         renderReentrySplash(overlay, state);
       } else if (splashPhase === 'done') {
@@ -328,6 +330,7 @@
         const nextMode = btn.dataset.authMode;
         if (nextMode === authMode) return;
         authMode = nextMode;
+        lastAuthError = '';
         render();
       });
     }
@@ -340,10 +343,11 @@
 
     if (Auth && typeof Auth.consumePendingKakaoError === 'function') {
       const kErr = Auth.consumePendingKakaoError();
-      if (kErr && errEl) {
-        errEl.textContent = kErr;
-        errEl.style.display = 'block';
-      }
+      if (kErr) lastAuthError = kErr;
+    }
+    if (lastAuthError && errEl) {
+      errEl.textContent = lastAuthError;
+      errEl.style.display = 'block';
     }
 
     const consentCard = overlay.querySelector('#landingConsentCard');
@@ -369,17 +373,26 @@
         termsChk.checked = allChk.checked;
         privacyChk.checked = allChk.checked;
         syncConsentUI();
-        if (allChk.checked) errEl.style.display = 'none';
+        if (allChk.checked) {
+          lastAuthError = '';
+          errEl.style.display = 'none';
+        }
       });
 
       termsChk.addEventListener('change', () => {
         syncConsentUI();
-        if (termsChk.checked && privacyChk.checked) errEl.style.display = 'none';
+        if (termsChk.checked && privacyChk.checked) {
+          lastAuthError = '';
+          errEl.style.display = 'none';
+        }
       });
 
       privacyChk.addEventListener('change', () => {
         syncConsentUI();
-        if (termsChk.checked && privacyChk.checked) errEl.style.display = 'none';
+        if (termsChk.checked && privacyChk.checked) {
+          lastAuthError = '';
+          errEl.style.display = 'none';
+        }
       });
 
       overlay.querySelectorAll('[data-open-legal]').forEach((btn) => {
@@ -396,7 +409,8 @@
           consentCard.classList.add('needs-consent');
           consentCard.scrollIntoView({ behavior: 'smooth', block: 'center' });
         }
-        errEl.textContent = '회원가입 및 시작 전에 [필수] 서비스 이용약관과 개인정보 처리방침에 모두 동의해 주세요.';
+        lastAuthError = '회원가입 및 시작 전에 [필수] 서비스 이용약관과 개인정보 처리방침에 모두 동의해 주세요.';
+        errEl.textContent = lastAuthError;
         errEl.style.display = 'block';
         return;
       }
@@ -405,6 +419,7 @@
         localStorage.setItem(CONSENT_STORAGE_KEY, '1');
       }
 
+      lastAuthError = '';
       errEl.style.display = 'none';
       googleBtn.disabled = true;
       kakaoBtn.disabled = true;
@@ -428,19 +443,26 @@
         forceSelectAccount: Boolean(extraOpts && extraOpts.forceSelectAccount)
       };
 
-      const res = await window.ExamLog.Auth.signInWithGoogle(googleOpts);
+      let res = null;
+      try {
+        res = await window.ExamLog.Auth.signInWithGoogle(googleOpts);
+      } catch (err) {
+        res = { ok: false, error: `Google 로그인 중 예기치 않은 오류가 발생했습니다. (${(err && err.message) || '다시 시도해 주세요.'})` };
+      } finally {
+        googleBtn.disabled = false;
+        kakaoBtn.disabled = false;
+        googleText.textContent = defaultGoogleLabel;
+        kakaoText.textContent = defaultKakaoLabel;
+      }
 
-      googleBtn.disabled = false;
-      kakaoBtn.disabled = false;
-      googleText.textContent = defaultGoogleLabel;
-      kakaoText.textContent = defaultKakaoLabel;
-
-      if (!res.ok) {
-        errEl.textContent = res.error;
+      if (!res || !res.ok) {
+        lastAuthError = (res && res.error) || 'Google 로그인에 실패했습니다. 다시 시도해 주세요.';
+        errEl.textContent = lastAuthError;
         errEl.style.display = 'block';
         return;
       }
 
+      lastAuthError = '';
       overlay.classList.remove('open');
       window.ExamLog.OnboardingView.renderOnboarding();
       window.ExamLog.App.showToast(`${res.user.name}님, Google 계정으로 로그인되었습니다!`);

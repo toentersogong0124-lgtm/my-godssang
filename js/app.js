@@ -1154,10 +1154,13 @@
       let swRefreshing = false;
       navigator.serviceWorker.addEventListener('controllerchange', () => {
         if (swRefreshing) return;
+        const hash = String(window.location.hash || '');
+        const authBusy = window.ExamLog.Auth && typeof window.ExamLog.Auth.isAuthBusy === 'function' && window.ExamLog.Auth.isAuthBusy();
+        if (hash.startsWith('#kakao_auth=') || authBusy) return;
         swRefreshing = true;
         window.location.reload();
       });
-      navigator.serviceWorker.register('./sw.js?v=20261228r').then((reg) => {
+      navigator.serviceWorker.register('./sw.js?v=20261230b').then((reg) => {
         reg.update().catch(() => {});
       }).catch(() => {});
     }

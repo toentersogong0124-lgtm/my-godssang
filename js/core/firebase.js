@@ -101,6 +101,13 @@
     return a ? a.currentUser : null;
   }
 
+  const GOOGLE_REDIRECT_PENDING_KEY = 'my_godsaeng_google_redirect_pending_v1';
+
+  function isInAppBrowser() {
+    const ua = String((typeof navigator !== 'undefined' && navigator.userAgent) || '');
+    return /KAKAOTALK|NAVER|Instagram|FBAN|FBAV|Line\/|Twitter|whale\/.*Mobile/i.test(ua);
+  }
+
   function mapAuthError(err, providerLabel) {
     const code = err && err.code ? err.code : '';
     const label = providerLabel || '소셜';
@@ -108,16 +115,25 @@
       return `Firebase 콘솔 → Authentication → Sign-in method에서 '${label}' 로그인을 활성화해 주세요.`;
     }
     if (code === 'auth/unauthorized-domain') {
-      return `Firebase 콘솔 → Authentication → Settings → 승인된 도메인에 "${location.hostname}"을 추가해 주세요.`;
+      return `현재 주소("${location.hostname}")가 Firebase 승인 도메인에 등록되지 않았습니다. 공식 주소(https://mygodssang.cloud)에서 로그인해 주세요.`;
     }
     if (code === 'auth/popup-closed-by-user' || code === 'auth/cancelled-popup-request') {
       return `${label} 로그인 창이 닫혔습니다. 다시 눌러 진행해 주세요.`;
     }
     if (code === 'auth/popup-blocked') {
-      return '브라우저 팝업이 차단되었습니다. 팝업 허용 후 다시 시도해 주세요.';
+      return '브라우저에서 로그인 팝업이 차단되었습니다. 팝업 차단을 해제한 뒤 다시 시도하거나, 아래 "카카오로 바로 로그인"을 이용해 주세요.';
     }
     if (code === 'auth/account-exists-with-different-credential') {
       return '이미 다른 소셜 로그인으로 가입된 이메일입니다.';
+    }
+    if (code === 'auth/network-request-failed') {
+      return '네트워크 연결이 불안정합니다. 인터넷 연결 확인 후 다시 시도해 주세요.';
+    }
+    if (code === 'auth/web-storage-unsupported') {
+      return '브라우저 쿠키/저장소 설정이 차단되어 로그인할 수 없습니다. 시크릿 모드 제한이나 쿠키 차단을 해제해 주세요.';
+    }
+    if (label === 'Google' && isInAppBrowser()) {
+      return '인앱 브라우저에서는 Google 로그인이 차단될 수 있습니다. Chrome/Safari로 열거나 "카카오로 바로 로그인"을 이용해 주세요.';
     }
     return `${label} 로그인 오류: ${(err && err.message) || '다시 시도해 주세요.'}`;
   }
@@ -136,13 +152,16 @@
     if (!a) {
       return { ok: false, error: 'Firebase SDK를 불러오지 못했습니다. 인터넷 연결을 확인해 주세요.' };
     }
-    try {
-      if (window.firebase.auth && window.firebase.auth.Auth && window.firebase.auth.Auth.Persistence) {
-        await a.setPersistence(window.firebase.auth.Auth.Persistence.LOCAL);
-      }
-    } catch {
-      // ignore persistence fallback
+    if (isInAppBrowser()) {
+      return {
+        ok: false,
+        error: '카카오톡·인스타그램 등 인앱 브라우저에서는 Google 정책상 로그인이 차단됩니다. 우측 상단 메뉴에서 Safari/Chrome으로 열거나 "카카오로 바로 로그인"을 이용해 주세요.'
+      };
     }
+
+    // IMPORTANT: Do NOT await setPersistence() before signInWithPopup()!
+    // Awaiting any promise before window.open() breaks Safari/mobile user-gesture activation
+    // and causes auth/popup-blocked. Persistence.LOCAL is already set during init().
     const provider = new window.firebase.auth.GoogleAuthProvider();
     const customParams = {};
     if (opts.forceSelectAccount) {
@@ -155,6 +174,7 @@
     if (Object.keys(customParams).length > 0) {
       provider.setCustomParameters(customParams);
     }
+
     try {
       const result = await a.signInWithPopup(provider);
       const user = result.user;
@@ -172,11 +192,15 @@
       };
     } catch (err) {
       const code = err && err.code ? err.code : '';
-      if (code === 'auth/popup-blocked' || code === 'auth/operation-not-supported-in-this-environment') {
+      // Avoid falling back to signInWithRedirect on auth/popup-blocked because cross-origin
+      // redirect from custom domains (mygodssang.cloud -> firebaseapp.com) is dropped by ITP/3P storage rules.
+      if (code === 'auth/operation-not-supported-in-this-environment') {
         try {
+          try { sessionStorage.setItem(GOOGLE_REDIRECT_PENDING_KEY, '1'); } catch {}
           await a.signInWithRedirect(provider);
           return { ok: false, redirecting: true, error: 'Google 로그인 페이지로 이동 중입니다...' };
         } catch (redirErr) {
+          try { sessionStorage.removeItem(GOOGLE_REDIRECT_PENDING_KEY); } catch {}
           return { ok: false, error: mapAuthError(redirErr, 'Google'), code: redirErr && redirErr.code };
         }
       }
@@ -235,10 +259,23 @@
   async function resolveRedirectResult() {
     const a = getAuth();
     if (!a) return null;
+    let wasRedirectPending = false;
+    try {
+      wasRedirectPending = sessionStorage.getItem(GOOGLE_REDIRECT_PENDING_KEY) === '1';
+      if (wasRedirectPending) sessionStorage.removeItem(GOOGLE_REDIRECT_PENDING_KEY);
+    } catch {
+      // ignore
+    }
     try {
       const res = await a.getRedirectResult();
       if (res && res.user) {
         return { ok: true, user: res.user };
+      }
+      if (wasRedirectPending && !a.currentUser) {
+        return {
+          ok: false,
+          error: '브라우저의 서드파티 쿠키 차단 설정으로 Google 리다이렉트 로그인이 완료되지 않았습니다. 팝업 허용 후 다시 시도하거나 "카카오로 바로 로그인"을 이용해 주세요.'
+        };
       }
       return null;
     } catch (err) {
