@@ -1086,6 +1086,7 @@
   }
 
   function renderTimetableBlocksHtml(blocks, startHour) {
+    const Store = window.ExamLog.Store;
     const { escapeHtml } = window.ExamLog.DateUtils;
     const minOrigin = startHour * 60;
     const maxMin = 24 * 60;
@@ -1097,7 +1098,9 @@
         const e = Math.min(maxMin, b.endMin);
         const top = ((s - minOrigin) / 60) * HOUR_PX;
         const height = Math.max(22, ((e - s) / 60) * HOUR_PX - 2);
-        const colorKey = b.color || 'crimson';
+        const colorKey = (Store && typeof Store.getUnifiedTimetableColor === 'function')
+          ? Store.getUnifiedTimetableColor(b)
+          : (b.color || 'crimson');
         return `
           <div
             class="tt-block c-${colorKey} ${b.done ? 'is-done' : ''}"

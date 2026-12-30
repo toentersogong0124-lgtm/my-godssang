@@ -731,6 +731,7 @@
 
   let ttSelectedColor = 'crimson';
   let ttSelectedDays = new Set([0]);
+  let ttColorManuallyPicked = false;
 
   function populateTimeSelects() {
     const startSel = document.getElementById('ttStartSelect');
@@ -748,6 +749,11 @@
   }
 
   function syncTimetableModalChips() {
+    const subIdInput = document.getElementById('ttSubjectIdInput');
+    const activeSubId = (subIdInput && subIdInput.value) || '';
+    document.querySelectorAll('#ttSubjectChips [data-tt-sub-id]').forEach((btn) => {
+      btn.classList.toggle('active', Boolean(activeSubId) && btn.dataset.ttSubId === activeSubId);
+    });
     document.querySelectorAll('#ttDayChips [data-tt-day]').forEach((btn) => {
       btn.classList.toggle('active', ttSelectedDays.has(Number(btn.dataset.ttDay)));
     });
@@ -758,6 +764,9 @@
 
   function openTimetableModal({ scope, targetKey, dayIndex = 0, startMin = 9 * 60, endMin = 10 * 60, block = null }) {
     populateTimeSelects();
+    const Store = window.ExamLog.Store;
+    const { escapeHtml } = window.ExamLog.DateUtils;
+    const state = Store.getState();
     const isEdit = Boolean(block);
 
     document.getElementById('timetableModalTitle').textContent = isEdit
@@ -771,6 +780,30 @@
     document.getElementById('ttMemoInput').value = isEdit ? (block.memo || '') : '';
     document.getElementById('ttStartSelect').value = String(isEdit ? block.startMin : startMin);
     document.getElementById('ttEndSelect').value = String(isEdit ? block.endMin : Math.max(startMin + 30, endMin));
+
+    const subChipsGroup = document.getElementById('ttSubjectChipsGroup');
+    const subChipsEl = document.getElementById('ttSubjectChips');
+    const stageSubs = Store.getSubjects(state.profile.trackId, state.profile.activeExamStage);
+    const chipSubjects = stageSubs.length > 0 ? stageSubs : Store.getAllSubjectsForTrack(state.profile.trackId);
+    if (subChipsGroup && subChipsEl) {
+      if (chipSubjects.length > 0) {
+        subChipsGroup.style.display = 'flex';
+        subChipsEl.innerHTML = chipSubjects.map((sub) => {
+          const colorKey = Store.getSubjectColorKey(sub);
+          const hex = (Store.TIMETABLE_COLOR_HEX && Store.TIMETABLE_COLOR_HEX[colorKey]) || sub.color || '#e11d48';
+          return `<button type="button" class="chip" data-tt-sub-id="${escapeHtml(sub.id)}" data-tt-sub-name="${escapeHtml(sub.name)}" data-tt-sub-color="${escapeHtml(colorKey)}"><span class="tt-sub-dot" style="background:${hex};"></span>${escapeHtml(sub.name)}</button>`;
+        }).join('');
+      } else {
+        subChipsGroup.style.display = 'none';
+        subChipsEl.innerHTML = '';
+      }
+    }
+
+    const matchedSub = isEdit ? Store.matchSubjectForTimetable(block.title, block.subjectId) : null;
+    const subIdInput = document.getElementById('ttSubjectIdInput');
+    if (subIdInput) {
+      subIdInput.value = isEdit ? ((matchedSub && matchedSub.id) || block.subjectId || '') : '';
+    }
 
     const daysGroup = document.getElementById('ttDaysGroup');
     if (scope === 'weekly') {
@@ -789,7 +822,8 @@
       doneWrap.style.display = 'none';
     }
 
-    ttSelectedColor = isEdit ? (block.color || 'crimson') : 'crimson';
+    ttSelectedColor = isEdit ? Store.getUnifiedTimetableColor(block) : 'crimson';
+    ttColorManuallyPicked = false;
     syncTimetableModalChips();
 
     document.getElementById('ttDeleteBtn').style.display = isEdit ? 'inline-flex' : 'none';
@@ -1014,6 +1048,39 @@
     });
 
     // 24h Timetable modal events
+    const ttSubChips = document.getElementById('ttSubjectChips');
+    if (ttSubChips) {
+      ttSubChips.addEventListener('click', (e) => {
+        const btn = e.target.closest('[data-tt-sub-id]');
+        if (!btn) return;
+        const subId = btn.dataset.ttSubId || '';
+        const subName = btn.dataset.ttSubName || '';
+        const subColor = btn.dataset.ttSubColor || 'crimson';
+        document.getElementById('ttTitleInput').value = subName;
+        const subIdInput = document.getElementById('ttSubjectIdInput');
+        if (subIdInput) subIdInput.value = subId;
+        ttSelectedColor = subColor;
+        ttColorManuallyPicked = false;
+        syncTimetableModalChips();
+      });
+    }
+
+    const ttTitleInput = document.getElementById('ttTitleInput');
+    if (ttTitleInput) {
+      ttTitleInput.addEventListener('input', () => {
+        const Store = window.ExamLog.Store;
+        const val = ttTitleInput.value.trim();
+        const matched = Store.matchSubjectForTimetable(val);
+        const subIdInput = document.getElementById('ttSubjectIdInput');
+        if (subIdInput) subIdInput.value = matched ? matched.id : '';
+        if (!ttColorManuallyPicked) {
+          const unified = Store.getUnifiedTimetableColor(val, matched ? matched.id : '');
+          if (unified) ttSelectedColor = unified;
+        }
+        syncTimetableModalChips();
+      });
+    }
+
     document.getElementById('ttDayChips').addEventListener('click', (e) => {
       const btn = e.target.closest('[data-tt-day]');
       if (!btn) return;
@@ -1032,6 +1099,7 @@
       const btn = e.target.closest('[data-tt-color]');
       if (!btn) return;
       ttSelectedColor = btn.dataset.ttColor;
+      ttColorManuallyPicked = true;
       syncTimetableModalChips();
     });
 
@@ -1054,20 +1122,38 @@
         return;
       }
 
+      const subIdInput = document.getElementById('ttSubjectIdInput');
+      const subIdVal = (subIdInput && subIdInput.value) || '';
+      const matchedSub = Store.matchSubjectForTimetable(title, subIdVal);
+      const resolvedSubjectId = (matchedSub && matchedSub.id) || '';
+      const finalColor = ttColorManuallyPicked
+        ? ttSelectedColor
+        : Store.getUnifiedTimetableColor(title, resolvedSubjectId);
+
       if (scope === 'daily') {
         const rec = Store.getDayRecord(targetKey);
         if (blockId) {
           const idx = rec.timetableBlocks.findIndex((b) => b.id === blockId);
           if (idx !== -1) {
-            rec.timetableBlocks[idx] = { ...rec.timetableBlocks[idx], title, startMin, endMin, color: ttSelectedColor, memo, done };
+            rec.timetableBlocks[idx] = {
+              ...rec.timetableBlocks[idx],
+              title,
+              subjectId: resolvedSubjectId,
+              startMin,
+              endMin,
+              color: finalColor,
+              memo,
+              done
+            };
           }
         } else {
           rec.timetableBlocks.push({
             id: DateUtils.uid('dtt'),
             title,
+            subjectId: resolvedSubjectId,
             startMin,
             endMin,
-            color: ttSelectedColor,
+            color: finalColor,
             memo,
             done
           });
@@ -1078,7 +1164,16 @@
           const idx = list.findIndex((b) => b.id === blockId);
           const dayIndex = Array.from(ttSelectedDays)[0] ?? 0;
           if (idx !== -1) {
-            list[idx] = { ...list[idx], dayIndex, title, startMin, endMin, color: ttSelectedColor, memo };
+            list[idx] = {
+              ...list[idx],
+              dayIndex,
+              title,
+              subjectId: resolvedSubjectId,
+              startMin,
+              endMin,
+              color: finalColor,
+              memo
+            };
           }
         } else {
           Array.from(ttSelectedDays).forEach((dayIndex) => {
@@ -1086,18 +1181,20 @@
               id: DateUtils.uid('wtt'),
               dayIndex,
               title,
+              subjectId: resolvedSubjectId,
               startMin,
               endMin,
-              color: ttSelectedColor,
+              color: finalColor,
               memo
             });
           });
         }
       }
 
+      Store.setSubjectTimetableColor(title, resolvedSubjectId, finalColor);
       Store.save(true);
       closeModal('timetableModal');
-      showToast(blockId ? '시간표 블록을 수정했습니다.' : '시간표에 블록을 추가했습니다.');
+      showToast(blockId ? '시간표 블록을 수정했습니다. (과목 색상 통일 적용)' : '시간표에 블록을 추가했습니다.');
     });
 
     document.getElementById('ttDeleteBtn').addEventListener('click', () => {
@@ -1161,7 +1258,7 @@
         swRefreshing = true;
         window.location.reload();
       });
-      navigator.serviceWorker.register('./sw.js?v=20261230d').then((reg) => {
+      navigator.serviceWorker.register('./sw.js?v=20261230e').then((reg) => {
         reg.update().catch(() => {});
       }).catch(() => {});
     }

@@ -2350,7 +2350,17 @@
 .tt-block.c-emerald { background: #d1fae5; border-left-color: #059669; color: #065f46; }
 .tt-block.c-amber   { background: #fef3c7; border-left-color: #d97706; color: #78350f; }
 .tt-block.c-violet  { background: #ede9fe; border-left-color: #7c3aed; color: #4c1d95; }
+.tt-block.c-teal    { background: #ccfbf1; border-left-color: #0d9488; color: #115e59; }
+.tt-block.c-pink    { background: #fce7f3; border-left-color: #db2777; color: #831843; }
 .tt-block.c-ink     { background: #e5e7eb; border-left-color: #111318; color: #111318; }
+
+.tt-sub-dot {
+  display: inline-block;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  flex-shrink: 0;
+}
 
 .tt-block-title {
   font-size: 12px;
@@ -2380,6 +2390,7 @@
   display: flex;
   align-items: center;
   gap: 10px;
+  flex-wrap: wrap;
 }
 
 .tt-color-dot {

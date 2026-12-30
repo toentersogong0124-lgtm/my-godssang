@@ -156,6 +156,8 @@
       renamedSubjects: {},
       // Pro feature: per-subject hierarchy { [subjectId]: [{ id, name, chapters: [{ id, name, done }] }] }
       subjectHierarchy: {},
+      // Unified subject/title timetable colors { 'sub:<id>' | 'title:<norm>': 'crimson'|'blue'|... }
+      subjectColorMap: {},
       activeTimer: null, // { subjectId, trackId, startedAt }
       focusGuard: {
         enabled: true,
@@ -222,6 +224,7 @@
       hiddenSubjectIds: Array.isArray(raw.hiddenSubjectIds) ? raw.hiddenSubjectIds : [],
       renamedSubjects: raw.renamedSubjects || {},
       subjectHierarchy: (raw.subjectHierarchy && typeof raw.subjectHierarchy === 'object') ? raw.subjectHierarchy : {},
+      subjectColorMap: (raw.subjectColorMap && typeof raw.subjectColorMap === 'object') ? raw.subjectColorMap : {},
       focusGuard: {
         enabled: raw.focusGuard && typeof raw.focusGuard.enabled === 'boolean' ? raw.focusGuard.enabled : true,
         allowedApps: (raw.focusGuard && Array.isArray(raw.focusGuard.allowedApps) && raw.focusGuard.allowedApps.length > 0)
@@ -309,6 +312,7 @@
       hiddenSubjectIds: Array.isArray(s.hiddenSubjectIds) ? s.hiddenSubjectIds : [],
       renamedSubjects: s.renamedSubjects || {},
       subjectHierarchy: (s.subjectHierarchy && typeof s.subjectHierarchy === 'object') ? s.subjectHierarchy : {},
+      subjectColorMap: (s.subjectColorMap && typeof s.subjectColorMap === 'object') ? s.subjectColorMap : {},
       dailyRecords: s.dailyRecords || {},
       weeklyPlans: s.weeklyPlans || {},
       monthlyPlans: s.monthlyPlans || {},
@@ -466,6 +470,7 @@
       hiddenSubjectIds: Array.isArray(primary.hiddenSubjectIds) ? primary.hiddenSubjectIds : (secondary.hiddenSubjectIds || []),
       renamedSubjects: { ...(secondary.renamedSubjects || {}), ...(primary.renamedSubjects || {}) },
       subjectHierarchy: { ...(secondary.subjectHierarchy || {}), ...(primary.subjectHierarchy || {}) },
+      subjectColorMap: { ...(secondary.subjectColorMap || {}), ...(primary.subjectColorMap || {}) },
       dailyRecords: mergeDailyRecords(localPortable.dailyRecords, cloudPortable.dailyRecords, cloudIsNewer),
       weeklyPlans: mergeKeyedMap(localPortable.weeklyPlans, cloudPortable.weeklyPlans, cloudIsNewer),
       monthlyPlans: mergeKeyedMap(localPortable.monthlyPlans, cloudPortable.monthlyPlans, cloudIsNewer),
@@ -601,6 +606,7 @@
           || JSON.stringify(mergedPortable.monthlyPlans) !== JSON.stringify(cloudState.monthlyPlans || {})
           || JSON.stringify(mergedPortable.monthlyMemos) !== JSON.stringify(cloudState.monthlyMemos || {})
           || JSON.stringify(mergedPortable.weeklyTimetables) !== JSON.stringify(cloudState.weeklyTimetables || {})
+          || JSON.stringify(mergedPortable.subjectColorMap) !== JSON.stringify(cloudState.subjectColorMap || {})
           || (mergedPortable.customTracks.length !== (Array.isArray(cloudState.customTracks) ? cloudState.customTracks.length : 0));
         if (localHadNewerOrExtra) {
           await pushStateToCloudNow();
@@ -740,6 +746,38 @@
     return state.weeklyTimetables[weekStartKey];
   }
 
+  const TIMETABLE_COLOR_HEX = {
+    crimson: '#e11d48',
+    blue: '#2563eb',
+    emerald: '#059669',
+    amber: '#d97706',
+    violet: '#7c3aed',
+    teal: '#0d9488',
+    pink: '#db2777',
+    ink: '#111318'
+  };
+
+  function hexToTimetableColorKey(hex) {
+    const clean = String(hex || '').trim().toLowerCase();
+    if (clean === '#e11d48' || clean === '#be123c' || clean === '#f43f5e') return 'crimson';
+    if (clean === '#0284c7' || clean === '#2563eb' || clean === '#38bdf8' || clean === '#6366f1') return 'blue';
+    if (clean === '#059669' || clean === '#10b981') return 'emerald';
+    if (clean === '#d97706' || clean === '#f59e0b') return 'amber';
+    if (clean === '#7c3aed' || clean === '#a855f7') return 'violet';
+    if (clean === '#0d9488' || clean === '#14b8a6') return 'teal';
+    if (clean === '#db2777' || clean === '#ec4899') return 'pink';
+    if (clean === '#111318') return 'ink';
+    return 'crimson';
+  }
+
+  function normalizeSubjectLabel(text) {
+    return String(text || '').trim().toLowerCase().replace(/\s+/g, ' ');
+  }
+
+  function stripParenthetical(text) {
+    return normalizeSubjectLabel(String(text || '').replace(/\([^)]*\)/g, ''));
+  }
+
   /**
    * Returns active subjects for a given track and stage (e.g. '1st' | '2nd' | 'arts' | 'sci' | 'med' | 'all').
    */
@@ -747,17 +785,24 @@
     const Tracks = window.ExamLog.Tracks;
     const track = Tracks.getTrack(trackId);
     const bucket = Tracks.resolveStage(trackId, stage);
+    const colorMap = (state.subjectColorMap && typeof state.subjectColorMap === 'object') ? state.subjectColorMap : {};
+
+    const resolveHex = (sub) => {
+      const overrideKey = colorMap[`sub:${sub.id}`];
+      return (overrideKey && TIMETABLE_COLOR_HEX[overrideKey]) ? TIMETABLE_COLOR_HEX[overrideKey] : sub.color;
+    };
 
     const presets = (track.subjects[bucket] || [])
       .filter((s) => !state.hiddenSubjectIds.includes(s.id))
       .map((s) => ({
         ...s,
         name: state.renamedSubjects[s.id] || s.name,
+        color: resolveHex(s),
         isPreset: true
       }));
 
     const customBucket = (state.customSubjects[trackId] && state.customSubjects[trackId][bucket]) || [];
-    const customs = customBucket.map((s) => ({ ...s, isPreset: false }));
+    const customs = customBucket.map((s) => ({ ...s, color: resolveHex(s), isPreset: false }));
 
     return [...presets, ...customs];
   }
@@ -773,6 +818,120 @@
       });
     });
     return all;
+  }
+
+  function getSubjectColorKey(subject) {
+    if (!subject) return 'crimson';
+    const colorMap = (state.subjectColorMap && typeof state.subjectColorMap === 'object') ? state.subjectColorMap : {};
+    const overrideKey = colorMap[`sub:${subject.id}`];
+    if (overrideKey && TIMETABLE_COLOR_HEX[overrideKey]) return overrideKey;
+    return hexToTimetableColorKey(subject.color);
+  }
+
+  function matchSubjectForTimetable(title, subjectId) {
+    if (subjectId) {
+      const byId = findSubjectById(subjectId);
+      if (byId) return byId;
+    }
+    const normTitle = normalizeSubjectLabel(title);
+    if (!normTitle) return null;
+
+    const activeStageSubs = getSubjects(state.profile.trackId, state.profile.activeExamStage);
+    const allTrackSubs = getAllSubjectsForTrack(state.profile.trackId);
+    const seen = new Set();
+    const candidates = [];
+    [...activeStageSubs, ...allTrackSubs].forEach((sub) => {
+      if (sub && !seen.has(sub.id)) {
+        seen.add(sub.id);
+        candidates.push(sub);
+      }
+    });
+
+    // 1) Exact full name or base name match
+    for (const sub of candidates) {
+      const full = normalizeSubjectLabel(sub.name);
+      const base = stripParenthetical(sub.name);
+      if (normTitle === full || (base && normTitle === base)) {
+        return sub;
+      }
+    }
+    // 2) Longest subject name / base name contained inside block title (e.g., "회계학 기출" -> "회계학")
+    const sorted = [...candidates].sort((a, b) => stripParenthetical(b.name).length - stripParenthetical(a.name).length);
+    for (const sub of sorted) {
+      const full = normalizeSubjectLabel(sub.name);
+      const base = stripParenthetical(sub.name);
+      if (full && normTitle.includes(full)) return sub;
+      if (base && base.length >= 2 && normTitle.includes(base)) return sub;
+    }
+    return null;
+  }
+
+  function getUnifiedTimetableColor(blockOrTitle, explicitSubjectId) {
+    const isObj = blockOrTitle && typeof blockOrTitle === 'object';
+    const title = isObj ? blockOrTitle.title : blockOrTitle;
+    const subjectId = isObj ? (blockOrTitle.subjectId || explicitSubjectId) : explicitSubjectId;
+    const fallbackColor = (isObj && blockOrTitle.color && TIMETABLE_COLOR_HEX[blockOrTitle.color])
+      ? blockOrTitle.color
+      : 'crimson';
+
+    const colorMap = (state.subjectColorMap && typeof state.subjectColorMap === 'object') ? state.subjectColorMap : {};
+    const matched = matchSubjectForTimetable(title, subjectId);
+    if (matched) {
+      return getSubjectColorKey(matched);
+    }
+
+    const normTitle = normalizeSubjectLabel(title);
+    if (normTitle && colorMap[`title:${normTitle}`] && TIMETABLE_COLOR_HEX[colorMap[`title:${normTitle}`]]) {
+      return colorMap[`title:${normTitle}`];
+    }
+    return fallbackColor;
+  }
+
+  function setSubjectTimetableColor(title, subjectId, colorKey) {
+    if (!colorKey || !TIMETABLE_COLOR_HEX[colorKey]) return;
+    if (!state.subjectColorMap || typeof state.subjectColorMap !== 'object') {
+      state.subjectColorMap = {};
+    }
+
+    const matched = matchSubjectForTimetable(title, subjectId);
+    const normTitle = normalizeSubjectLabel(title);
+    if (matched) {
+      state.subjectColorMap[`sub:${matched.id}`] = colorKey;
+    } else if (normTitle) {
+      state.subjectColorMap[`title:${normTitle}`] = colorKey;
+    }
+
+    // Propagate the unified color to all existing weekly & daily timetable blocks of the same subject/title
+    const isSameBlockGroup = (blk) => {
+      if (!blk) return false;
+      if (matched) {
+        const blkMatch = matchSubjectForTimetable(blk.title, blk.subjectId);
+        return Boolean(blkMatch && blkMatch.id === matched.id);
+      }
+      return Boolean(normTitle && normalizeSubjectLabel(blk.title) === normTitle);
+    };
+
+    Object.keys(state.weeklyTimetables || {}).forEach((wk) => {
+      const list = state.weeklyTimetables[wk];
+      if (!Array.isArray(list)) return;
+      list.forEach((blk) => {
+        if (isSameBlockGroup(blk)) {
+          blk.color = colorKey;
+          if (matched && !blk.subjectId) blk.subjectId = matched.id;
+        }
+      });
+    });
+
+    Object.keys(state.dailyRecords || {}).forEach((dk) => {
+      const rec = state.dailyRecords[dk];
+      if (!rec || !Array.isArray(rec.timetableBlocks)) return;
+      rec.timetableBlocks.forEach((blk) => {
+        if (isSameBlockGroup(blk)) {
+          blk.color = colorKey;
+          if (matched && !blk.subjectId) blk.subjectId = matched.id;
+        }
+      });
+    });
   }
 
   function getCustomTracks() {
@@ -1697,6 +1856,11 @@
     getWeeklyTimetable,
     getSubjects,
     getAllSubjectsForTrack,
+    TIMETABLE_COLOR_HEX,
+    matchSubjectForTimetable,
+    getSubjectColorKey,
+    getUnifiedTimetableColor,
+    setSubjectTimetableColor,
     getCustomTracks,
     createCustomTrack,
     updateCustomTrack,
