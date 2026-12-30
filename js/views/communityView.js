@@ -842,7 +842,20 @@
     });
   }
 
+  function openPostBoard(trackId, postId) {
+    if (trackId) {
+      viewingTrackId = trackId;
+    }
+    if (postId) {
+      commentOpenState.set(postId, true);
+    }
+    if (window.ExamLog.App && typeof window.ExamLog.App.switchTab === 'function') {
+      window.ExamLog.App.switchTab('community');
+    }
+  }
+
   window.ExamLog.CommunityView = {
-    render
+    render,
+    openPostBoard
   };
 })();

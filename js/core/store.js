@@ -45,6 +45,7 @@
     const payload = {
       nickname: snap.nickname || '열공수험생',
       nicknameUpdatedAt: typeof snap.nicknameUpdatedAt === 'number' ? snap.nicknameUpdatedAt : null,
+      nicknameChangedAt: typeof snap.nicknameChangedAt === 'number' ? snap.nicknameChangedAt : null,
       trackId: snap.trackId || 'cpa',
       activeExamStage: snap.activeExamStage || '1st',
       avatarUrl: snap.avatarUrl || '',
@@ -137,6 +138,7 @@
         trackId: 'cpa',
         nickname: '열공수험생',
         nicknameUpdatedAt: null,
+        nicknameChangedAt: null,
         avatarUrl: '',
         theme: 'crimson', // 'crimson' | 'paper' (free) | 'dark' | 'midnight' (pro)
         customBadge: '',  // Pro decorative nickname badge
@@ -296,6 +298,7 @@
         trackId: (s.profile && s.profile.trackId) || 'cpa',
         nickname: (s.profile && s.profile.nickname) || '열공수험생',
         nicknameUpdatedAt: (s.profile && typeof s.profile.nicknameUpdatedAt === 'number') ? s.profile.nicknameUpdatedAt : null,
+        nicknameChangedAt: (s.profile && typeof s.profile.nicknameChangedAt === 'number') ? s.profile.nicknameChangedAt : null,
         avatarUrl: safeAvatar,
         theme: (s.profile && s.profile.theme) || 'crimson',
         customBadge: (s.profile && s.profile.customBadge) || '',
@@ -443,6 +446,10 @@
 
     const primaryProfile = (primary && primary.profile) || {};
     const secondaryProfile = (secondary && secondary.profile) || {};
+    const latestNickChange = Math.max(
+      Number(primaryProfile.nicknameChangedAt) || 0,
+      Number(secondaryProfile.nicknameChangedAt) || 0
+    ) || null;
 
     return {
       version: 4,
@@ -450,6 +457,7 @@
       profile: {
         ...secondaryProfile,
         ...primaryProfile,
+        nicknameChangedAt: latestNickChange,
         onboarded: Boolean(primaryProfile.onboarded || secondaryProfile.onboarded),
         avatarUrl: primaryProfile.avatarUrl || secondaryProfile.avatarUrl || ''
       },
@@ -488,7 +496,7 @@
     }
 
     const payload = extractSyncPayload(state);
-    return Firebase.saveCloudUserState(payload, payload.updatedAt, opts);
+    return Firebase.saveCloudUserState(payload, payload.updatedAt || Date.now(), opts);
   }
 
   function scheduleCloudPush() {
@@ -579,16 +587,20 @@
           return { ok: true, direction: 'restored' };
         }
 
-        // Both local (same account) and cloud have data -> merge safely without losing study time or settings
+        // Both local (same account) and cloud have data -> merge safely without losing study time, planner, or settings
         const mergedPortable = mergePortableStates(localCandidate, cloudState, cloudUpdatedAt);
         applyPortableState(mergedPortable, cleanUid);
         cloudSyncedUid = cleanUid;
         saveProfileSnapshot(cleanUid, state.auth.email, state.profile);
         save(true, { skipCloud: true, skipTimestamp: true });
 
-        // Push merged result back if local had newer edits or higher study seconds
+        // Push merged result back if local had newer edits, extra study seconds, or extra planner entries
         const localHadNewerOrExtra = (localCandidate.updatedAt || 0) > cloudUpdatedAt
           || JSON.stringify(mergedPortable.dailyRecords) !== JSON.stringify(cloudState.dailyRecords || {})
+          || JSON.stringify(mergedPortable.weeklyPlans) !== JSON.stringify(cloudState.weeklyPlans || {})
+          || JSON.stringify(mergedPortable.monthlyPlans) !== JSON.stringify(cloudState.monthlyPlans || {})
+          || JSON.stringify(mergedPortable.monthlyMemos) !== JSON.stringify(cloudState.monthlyMemos || {})
+          || JSON.stringify(mergedPortable.weeklyTimetables) !== JSON.stringify(cloudState.weeklyTimetables || {})
           || (mergedPortable.customTracks.length !== (Array.isArray(cloudState.customTracks) ? cloudState.customTracks.length : 0));
         if (localHadNewerOrExtra) {
           await pushStateToCloudNow();
@@ -1277,27 +1289,29 @@
 
   function getNicknameChangeStatus(uid, email) {
     const snap = getProfileSnapshot(uid, email);
-    const updatedAt = (snap && typeof snap.nicknameUpdatedAt === 'number')
-      ? snap.nicknameUpdatedAt
-      : (typeof state.profile.nicknameUpdatedAt === 'number' ? state.profile.nicknameUpdatedAt : null);
+    const snapChangedAt = (snap && typeof snap.nicknameChangedAt === 'number') ? snap.nicknameChangedAt : 0;
+    const stateChangedAt = (typeof state.profile.nicknameChangedAt === 'number') ? state.profile.nicknameChangedAt : 0;
+    const changedAt = Math.max(snapChangedAt, stateChangedAt) || null;
 
-    if (!updatedAt) {
+    if (!changedAt) {
       return {
         canChange: true,
         remainingDays: 0,
+        lastChangedDateStr: '',
         nextAllowedDateStr: '',
         lastChangedAt: null
       };
     }
 
-    const nextAllowedAt = updatedAt + NICKNAME_COOLDOWN_MS;
+    const nextAllowedAt = changedAt + NICKNAME_COOLDOWN_MS;
     const diffMs = nextAllowedAt - Date.now();
     if (diffMs <= 0) {
       return {
         canChange: true,
         remainingDays: 0,
+        lastChangedDateStr: formatDateDot(changedAt),
         nextAllowedDateStr: formatDateDot(nextAllowedAt),
-        lastChangedAt: updatedAt
+        lastChangedAt: changedAt
       };
     }
 
@@ -1305,17 +1319,23 @@
     return {
       canChange: false,
       remainingDays,
+      lastChangedDateStr: formatDateDot(changedAt),
       nextAllowedDateStr: formatDateDot(nextAllowedAt),
-      lastChangedAt: updatedAt
+      lastChangedAt: changedAt
     };
   }
 
-  function changeNicknameFromLogin({ uid, email, newNickname }) {
+  function changeNickname({ uid, email, newNickname, notify = true }) {
+    const targetUid = uid || (state.auth && state.auth.uid) || state.profile.ownerUid || '';
+    const targetEmail = email || (state.auth && state.auth.email) || '';
     const clean = String(newNickname || '').trim().slice(0, 16);
     if (!clean) {
       return { ok: false, error: '새 닉네임을 입력해 주세요.' };
     }
-    const status = getNicknameChangeStatus(uid, email);
+    if (clean === state.profile.nickname) {
+      return { ok: false, error: '현재 사용 중인 닉네임과 동일합니다.' };
+    }
+    const status = getNicknameChangeStatus(targetUid, targetEmail);
     if (!status.canChange) {
       return {
         ok: false,
@@ -1324,19 +1344,33 @@
     }
 
     const now = Date.now();
-    const prev = getProfileSnapshot(uid, email) || state.profile;
-    saveProfileSnapshot(uid, email, {
+    const prev = getProfileSnapshot(targetUid, targetEmail) || state.profile;
+    saveProfileSnapshot(targetUid, targetEmail, {
       ...prev,
       nickname: clean,
       nicknameUpdatedAt: now,
+      nicknameChangedAt: now,
       onboarded: true
     });
 
     state.profile.nickname = clean;
     state.profile.nicknameUpdatedAt = now;
-    if (uid) state.profile.ownerUid = uid;
-    save(false);
-    return { ok: true, nickname: clean, nextAllowedDateStr: formatDateDot(now + NICKNAME_COOLDOWN_MS) };
+    state.profile.nicknameChangedAt = now;
+    if (targetUid) state.profile.ownerUid = targetUid;
+    save(notify);
+    if (typeof flushCloudPush === 'function' && state.auth && state.auth.signedIn) {
+      flushCloudPush();
+    }
+    return {
+      ok: true,
+      nickname: clean,
+      lastChangedDateStr: formatDateDot(now),
+      nextAllowedDateStr: formatDateDot(now + NICKNAME_COOLDOWN_MS)
+    };
+  }
+
+  function changeNicknameFromLogin({ uid, email, newNickname }) {
+    return changeNickname({ uid, email, newNickname, notify: false });
   }
 
   function setAuthUser({ provider, uid, email, name, photoURL, isReturningUser }) {
@@ -1364,12 +1398,16 @@
 
     const snap = getProfileSnapshot(uid, email);
     if (snap && snap.onboarded) {
-      // Restore exact saved profile for this account -> skip onboarding & preserve locked nickname
+      // Restore exact saved profile for this account -> skip onboarding & preserve nickname cooldown
       state.profile.ownerUid = uid || state.profile.ownerUid;
       state.profile.nickname = snap.nickname || state.profile.nickname || name || '열공수험생';
       state.profile.nicknameUpdatedAt = typeof snap.nicknameUpdatedAt === 'number'
         ? snap.nicknameUpdatedAt
-        : (state.profile.nicknameUpdatedAt || Date.now());
+        : (state.profile.nicknameUpdatedAt || null);
+      state.profile.nicknameChangedAt = Math.max(
+        typeof snap.nicknameChangedAt === 'number' ? snap.nicknameChangedAt : 0,
+        typeof state.profile.nicknameChangedAt === 'number' ? state.profile.nicknameChangedAt : 0
+      ) || null;
       // Only apply snap.trackId if it's still valid (built-in or in customTracks)
       const snapTrack = snap.trackId || '';
       const snapTrackValid = snapTrack && (
@@ -1389,14 +1427,12 @@
     } else if (state.profile.onboarded && (!state.profile.ownerUid || state.profile.ownerUid === uid)) {
       // Existing local onboarded profile belongs to this user -> bind & persist snapshot
       state.profile.ownerUid = uid || '';
-      if (!state.profile.nicknameUpdatedAt) state.profile.nicknameUpdatedAt = Date.now();
       if (photoURL && !state.profile.avatarUrl) state.profile.avatarUrl = photoURL;
       saveProfileSnapshot(uid, email, state.profile);
     } else if (isReturningUser) {
       // Returning user logging in on a new browser/device -> restore Firebase displayName & skip onboarding
       state.profile.ownerUid = uid || '';
       state.profile.nickname = (name && name.trim()) || state.profile.nickname || '열공수험생';
-      if (!state.profile.nicknameUpdatedAt) state.profile.nicknameUpdatedAt = Date.now();
       if (photoURL && !state.profile.avatarUrl) state.profile.avatarUrl = photoURL;
       state.profile.onboarded = true;
       saveProfileSnapshot(uid, email, state.profile);
@@ -1605,6 +1641,45 @@
       if (!post || !Array.isArray(post.comments)) return;
       post.comments = post.comments.filter((c) => c.id !== commentId);
       save(true);
+    },
+    getMyComments(uid, email) {
+      const cleanUid = String(uid || (state.auth && state.auth.uid) || '').trim();
+      const cleanEmail = String(email || (state.auth && state.auth.email) || '').trim().toLowerCase();
+      const map = (state.community && state.community.postsByTrack) || {};
+      const mine = [];
+      Object.keys(map).forEach((trackId) => {
+        const posts = Array.isArray(map[trackId]) ? map[trackId] : [];
+        posts.forEach((post) => {
+          const comments = Array.isArray(post && post.comments) ? post.comments : [];
+          comments.forEach((c) => {
+            if (!c) return;
+            const cUid = String(c.authorUid || '').trim();
+            const cEmail = String(c.authorEmail || '').trim().toLowerCase();
+            const matched = Boolean(
+              c.isMine ||
+              (cleanUid && cUid && cUid === cleanUid) ||
+              (cleanEmail && cEmail && cEmail === cleanEmail)
+            );
+            if (matched) {
+              mine.push({
+                id: c.id || `${post.id}_${c.createdAt || 0}`,
+                postId: post.id,
+                trackId,
+                postAuthor: post.author || '수험생',
+                postContent: String(post.content || '').trim(),
+                commentCount: comments.length,
+                author: c.author || '',
+                text: String(c.text || '').trim(),
+                moderationStatus: c.moderationStatus || 'approved',
+                createdAt: typeof c.createdAt === 'number' ? c.createdAt : (typeof post.createdAt === 'number' ? post.createdAt : 0),
+                source: 'local'
+              });
+            }
+          });
+        });
+      });
+      mine.sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0));
+      return mine;
     }
   };
 
@@ -1639,6 +1714,7 @@
     getProfileSnapshot,
     saveProfileSnapshotForCurrentUser,
     getNicknameChangeStatus,
+    changeNickname,
     changeNicknameFromLogin,
     isAdmin,
     canWriteCommunity,

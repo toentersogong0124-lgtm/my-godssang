@@ -557,6 +557,9 @@
         else delete state.monthlyMemos[dailyDateKey];
         Store.save(false);
       });
+      dailyMemoInput.addEventListener('blur', () => {
+        if (typeof Store.flushCloudPush === 'function') Store.flushCloudPush();
+      });
     }
 
     const clearDailyMemoBtn = bodyEl.querySelector('#clearDailyMemoBtn');
@@ -1014,6 +1017,9 @@
 
     listEl.addEventListener('change', (e) => {
       if (e.target.closest('[data-slot-pct]')) Store.save(true);
+      else if (e.target.closest('[data-slot-input]') && typeof Store.flushCloudPush === 'function') {
+        Store.flushCloudPush();
+      }
     });
 
     // Weekly 24h timetable events
@@ -1302,6 +1308,9 @@
 
     mListEl.addEventListener('change', (e) => {
       if (e.target.closest('[data-mslot-pct]')) Store.save(true);
+      else if (e.target.closest('[data-mslot-input]') && typeof Store.flushCloudPush === 'function') {
+        Store.flushCloudPush();
+      }
     });
   }
 

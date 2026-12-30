@@ -32,8 +32,9 @@
     document.querySelectorAll('.modal-backdrop.open').forEach((m) => m.classList.remove('open'));
   }
 
-  function openSettingsModal() {
-    window.ExamLog.OnboardingView.renderSettingsModal();
+  function openSettingsModal(tab) {
+    const targetTab = (typeof tab === 'string' && tab) ? tab : 'profile';
+    window.ExamLog.OnboardingView.renderSettingsModal(targetTab);
     openModal('settingsModal');
   }
 
@@ -912,8 +913,8 @@
 
     document.getElementById('headerDdayBtn').addEventListener('click', openDdayModal);
     document.getElementById('headerPlanBtn').addEventListener('click', openPricingModal);
-    document.getElementById('headerTrackBtn').addEventListener('click', openSettingsModal);
-    document.getElementById('openSettingsBtn').addEventListener('click', openSettingsModal);
+    document.getElementById('headerTrackBtn').addEventListener('click', () => openSettingsModal('tracks'));
+    document.getElementById('openSettingsBtn').addEventListener('click', () => openSettingsModal('profile'));
 
     const footerTermsBtn = document.getElementById('footerTermsBtn');
     if (footerTermsBtn) footerTermsBtn.addEventListener('click', () => openLegalModal('terms'));
@@ -1160,7 +1161,7 @@
         swRefreshing = true;
         window.location.reload();
       });
-      navigator.serviceWorker.register('./sw.js?v=20261230c').then((reg) => {
+      navigator.serviceWorker.register('./sw.js?v=20261230d').then((reg) => {
         reg.update().catch(() => {});
       }).catch(() => {});
     }

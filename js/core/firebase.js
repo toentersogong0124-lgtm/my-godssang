@@ -526,6 +526,52 @@
     });
   }
 
+  async function fetchMyComments(uid, email) {
+    const firestore = getDb();
+    if (!firestore) return null;
+    const me = getCurrentUser();
+    const cleanUid = String(uid || (me && me.uid) || '').trim();
+    const cleanEmail = String(email || (me && getUserEmail(me)) || '').trim().toLowerCase();
+    if (!cleanUid && !cleanEmail) return [];
+
+    try {
+      const snap = await firestore.collection('community_posts').get();
+      const mine = [];
+      snap.forEach((doc) => {
+        const data = doc.data() || {};
+        const comments = Array.isArray(data.comments) ? data.comments : [];
+        comments.forEach((c) => {
+          if (!c) return;
+          const cUid = String(c.authorUid || '').trim();
+          const cEmail = String(c.authorEmail || '').trim().toLowerCase();
+          const matched = Boolean(
+            (cleanUid && cUid && cUid === cleanUid) ||
+            (cleanEmail && cEmail && cEmail === cleanEmail)
+          );
+          if (matched) {
+            mine.push({
+              id: c.id || `${doc.id}_${c.createdAt || 0}`,
+              postId: doc.id,
+              trackId: data.trackId || 'cpa',
+              postAuthor: data.author || '수험생',
+              postContent: String(data.content || '').trim(),
+              commentCount: comments.length,
+              author: c.author || '',
+              text: String(c.text || '').trim(),
+              moderationStatus: c.moderationStatus || 'approved',
+              createdAt: typeof c.createdAt === 'number' ? c.createdAt : (typeof data.createdAt === 'number' ? data.createdAt : 0),
+              source: 'cloud'
+            });
+          }
+        });
+      });
+      mine.sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0));
+      return mine;
+    } catch {
+      return null;
+    }
+  }
+
   // ================= FIRESTORE: ADMIN BAN / MEMBERSHIP REVOCATION =================
   async function banUser({ uid, email, nickname, reason }) {
     const firestore = getDb();
@@ -813,6 +859,7 @@
     addCommunityComment,
     approveCommunityComment,
     deleteCommunityComment,
+    fetchMyComments,
     banUser,
     unbanUser,
     checkUserBanStatus,
