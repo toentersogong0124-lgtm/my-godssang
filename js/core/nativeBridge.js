@@ -110,6 +110,50 @@
     }
   }
 
+  function hasFocusModePlugin() {
+    return Boolean(isNative() && getPlugin('FocusMode'));
+  }
+
+  async function enablePowerSave(options) {
+    if (!isNative()) return false;
+    const FocusMode = getPlugin('FocusMode');
+    if (!FocusMode || typeof FocusMode.enablePowerSave !== 'function') return false;
+    const opts = options || {};
+    try {
+      await FocusMode.enablePowerSave({
+        dimBrightness: opts.dimBrightness !== false,
+        enableProximity: opts.enableProximity !== false
+      });
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
+  async function disablePowerSave() {
+    if (!isNative()) return false;
+    const FocusMode = getPlugin('FocusMode');
+    if (!FocusMode || typeof FocusMode.disablePowerSave !== 'function') return false;
+    try {
+      await FocusMode.disablePowerSave();
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
+  async function setKeepScreenAwake(enabled) {
+    if (!isNative()) return false;
+    const FocusMode = getPlugin('FocusMode');
+    if (!FocusMode || typeof FocusMode.setKeepScreenAwake !== 'function') return false;
+    try {
+      await FocusMode.setKeepScreenAwake({ enabled: Boolean(enabled) });
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
   function init(callbacks) {
     if (initialized) return;
     initialized = true;
@@ -124,10 +168,25 @@
 
     if (!isNative()) return;
 
+    const FocusMode = getPlugin('FocusMode');
+    if (FocusMode && typeof FocusMode.addListener === 'function') {
+      FocusMode.addListener('focusStateChange', (ev) => {
+        if (typeof cb.onFocusStateChange === 'function') {
+          try {
+            cb.onFocusStateChange(ev || {});
+          } catch (err) {
+            console.error('[Native.focusStateChange] Error:', err);
+          }
+        }
+      });
+    }
+
     const AppPlugin = getPlugin('App');
     if (AppPlugin && typeof AppPlugin.addListener === 'function') {
       // OS-level foreground/background lifecycle for rock-solid timer away blocking
       AppPlugin.addListener('appStateChange', (state) => {
+        // When iOS FocusModePlugin is active, focusStateChange handles active/away with lock distinction
+        if (FocusMode && typeof cb.onFocusStateChange === 'function') return;
         if (typeof cb.onAppStateChange === 'function') {
           try {
             cb.onAppStateChange(Boolean(state && state.isActive));
@@ -188,6 +247,10 @@
     hapticImpact,
     applyStatusBarTheme,
     hideSplashScreen,
+    hasFocusModePlugin,
+    enablePowerSave,
+    disablePowerSave,
+    setKeepScreenAwake,
     init
   };
 })();

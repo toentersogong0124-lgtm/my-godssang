@@ -77,6 +77,8 @@
     }
   }
 
+  let blackoutDriftInterval = null;
+
   async function openBlackoutMode() {
     const state = window.ExamLog.Store.getState();
     if (!state.activeTimer) {
@@ -88,12 +90,45 @@
     overlay.classList.add('open');
     updateBlackoutDigits();
     await requestScreenWakeLock();
-    showToast('절전 집중 모드 ON — 전원 버튼 대신 이 상태로 두면 시간이 계속 기록됩니다.');
+
+    if (window.ExamLog.TimerEngine && typeof window.ExamLog.TimerEngine.setPowerSaveMode === 'function') {
+      window.ExamLog.TimerEngine.setPowerSaveMode(true);
+    }
+
+    // Subtle OLED burn-in prevention pixel drift every 45 seconds (like Yeolpumta)
+    clearInterval(blackoutDriftInterval);
+    const inner = overlay.querySelector('.blackout-focus-inner');
+    let driftStep = 0;
+    const offsets = [[0, 0], [8, -10], [-10, 8], [6, 12], [-8, -6]];
+    blackoutDriftInterval = setInterval(() => {
+      if (!overlay.classList.contains('open') || !inner) {
+        clearInterval(blackoutDriftInterval);
+        blackoutDriftInterval = null;
+        return;
+      }
+      driftStep = (driftStep + 1) % offsets.length;
+      const [dx, dy] = offsets[driftStep];
+      inner.style.transform = `translate3d(${dx}px, ${dy}px, 0)`;
+    }, 45000);
+
+    const isNativeIos = Boolean(window.ExamLog.Native && window.ExamLog.Native.isNative() && window.ExamLog.Native.getPlatform() === 'ios');
+    showToast(isNativeIos
+      ? '🌙 절전 집중 모드 ON — 밝기 최소화 & 자동 잠금 방지 중 (다른 앱 이동 시 시간 차단)'
+      : '절전 집중 모드 ON — 전원 버튼 대신 이 상태로 두면 시간이 계속 기록됩니다.');
   }
 
   function closeBlackoutMode() {
     const overlay = document.getElementById('blackoutFocusOverlay');
-    if (overlay) overlay.classList.remove('open');
+    if (overlay) {
+      overlay.classList.remove('open');
+      const inner = overlay.querySelector('.blackout-focus-inner');
+      if (inner) inner.style.transform = '';
+    }
+    clearInterval(blackoutDriftInterval);
+    blackoutDriftInterval = null;
+    if (window.ExamLog.TimerEngine && typeof window.ExamLog.TimerEngine.setPowerSaveMode === 'function') {
+      window.ExamLog.TimerEngine.setPowerSaveMode(false);
+    }
     releaseScreenWakeLock();
   }
 
@@ -1278,7 +1313,7 @@
         swRefreshing = true;
         window.location.reload();
       });
-      navigator.serviceWorker.register('./sw.js?v=20261231a').then((reg) => {
+      navigator.serviceWorker.register('./sw.js?v=20261231b').then((reg) => {
         reg.update().catch(() => {});
       }).catch(() => {});
     }
@@ -1301,6 +1336,11 @@
 
     if (window.ExamLog.Native && typeof window.ExamLog.Native.init === 'function') {
       window.ExamLog.Native.init({
+        onFocusStateChange(ev) {
+          if (window.ExamLog.TimerEngine && typeof window.ExamLog.TimerEngine.handleNativeFocusStateChange === 'function') {
+            window.ExamLog.TimerEngine.handleNativeFocusStateChange(ev);
+          }
+        },
         onAppStateChange(isActive) {
           if (window.ExamLog.TimerEngine && typeof window.ExamLog.TimerEngine.handleNativeAppStateChange === 'function') {
             window.ExamLog.TimerEngine.handleNativeAppStateChange(isActive);

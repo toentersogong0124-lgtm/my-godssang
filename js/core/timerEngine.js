@@ -413,8 +413,13 @@
     Store.save(true);
     ensureLoop();
     updateDocumentTitle();
-    if (window.ExamLog.Native && typeof window.ExamLog.Native.hapticImpact === 'function') {
-      window.ExamLog.Native.hapticImpact('LIGHT');
+    if (window.ExamLog.Native) {
+      if (typeof window.ExamLog.Native.hapticImpact === 'function') {
+        window.ExamLog.Native.hapticImpact('LIGHT');
+      }
+      if (typeof window.ExamLog.Native.setKeepScreenAwake === 'function') {
+        window.ExamLog.Native.setKeepScreenAwake(true);
+      }
     }
     return { action: switchedFrom ? 'switched' : 'started', subjectId, switchedFrom };
   }
@@ -422,8 +427,13 @@
   function stop() {
     const prev = commitActiveTimer(true);
     ensureLoop();
-    if (prev && window.ExamLog.Native && typeof window.ExamLog.Native.hapticImpact === 'function') {
-      window.ExamLog.Native.hapticImpact('LIGHT');
+    if (window.ExamLog.Native) {
+      if (prev && typeof window.ExamLog.Native.hapticImpact === 'function') {
+        window.ExamLog.Native.hapticImpact('LIGHT');
+      }
+      if (typeof window.ExamLog.Native.setKeepScreenAwake === 'function') {
+        window.ExamLog.Native.setKeepScreenAwake(false);
+      }
     }
     return prev;
   }
@@ -615,6 +625,24 @@
     window.addEventListener('keydown', handleUserReturnInteraction, { passive: true });
   }
 
+  let powerSaveModeActive = false;
+
+  function setPowerSaveMode(active) {
+    powerSaveModeActive = Boolean(active);
+    const Native = window.ExamLog.Native;
+    if (Native && typeof Native.enablePowerSave === 'function' && typeof Native.disablePowerSave === 'function') {
+      if (powerSaveModeActive) {
+        Native.enablePowerSave({ dimBrightness: true, enableProximity: true });
+      } else {
+        Native.disablePowerSave();
+      }
+    }
+  }
+
+  function isPowerSaveMode() {
+    return powerSaveModeActive;
+  }
+
   function handleNativeAppStateChange(isActive) {
     if (blurCheckTimeout) {
       clearTimeout(blurCheckTimeout);
@@ -631,12 +659,72 @@
     notifyTickListeners();
   }
 
+  function handleNativeFocusStateChange(ev) {
+    const data = ev || {};
+    const stateName = data.state || '';
+    if (blurCheckTimeout) {
+      clearTimeout(blurCheckTimeout);
+      blurCheckTimeout = null;
+    }
+
+    if (stateName === 'away') {
+      windowFocused = false;
+      enterAwayState(data.reason || 'hidden', { keepalive: true });
+      return;
+    }
+
+    if (stateName === 'locked_power_save') {
+      // Device entered hardware lock while in Yeolpumta power-save mode; timer remains frozen until direct unlock
+      return;
+    }
+
+    if (stateName === 'active') {
+      windowFocused = true;
+      const Store = window.ExamLog.Store;
+      const st = Store.getState();
+      const active = st.activeTimer;
+
+      // Yeolpumta power-save lock continuity: if iOS confirmed the device stayed passcode-locked
+      // (user never opened another app) and returned straight into 나의 GOD生, preserve power-save time!
+      if (data.returnedFromPowerSaveLock && powerSaveModeActive && active && typeof active.awaySince === 'number' && active.awaySince > 0) {
+        const now = Date.now();
+        const lockSec = Math.max(0, Math.floor((now - active.awaySince) / 1000));
+        if (lockSec > 0) {
+          allocateAcrossDays(active.awaySince, now, active.subjectId);
+          active.sessionAccumulatedSec = (active.sessionAccumulatedSec || 0) + lockSec;
+        }
+        active.awaySince = null;
+        active.awayReason = null;
+        active.startedAt = now;
+        active.lastHeartbeatAt = now;
+        lastCheckpointMs = now;
+        lastHeartbeatSaveMs = now;
+        Store.save(true);
+        ensureLoop();
+        updateDocumentTitle();
+        notifyTickListeners();
+        if (lockSec >= 2 && window.ExamLog.App && typeof window.ExamLog.App.showToast === 'function') {
+          window.ExamLog.App.showToast(`🌙 절전 집중 유지 (${window.ExamLog.DateUtils.formatHMS(lockSec)}) — 잠금 중 공부시간이 정상 반영되었습니다.`);
+        }
+        return;
+      }
+
+      // Standard return from another app -> strictly exclude away duration
+      exitAwayState();
+      updateDocumentTitle();
+      notifyTickListeners();
+    }
+  }
+
   window.ExamLog.TimerEngine = {
     init,
     startSubject,
     stop,
     isAwayPaused,
+    setPowerSaveMode,
+    isPowerSaveMode,
     handleNativeAppStateChange,
+    handleNativeFocusStateChange,
     checkpointActiveTimer,
     onTick,
     onAwayReturn,
