@@ -42,6 +42,10 @@ function ruleInspectText(text) {
   return { flagged: false, category: '정상', severity: 'low', reason: '' };
 }
 
+export function OPTIONS() {
+  return new Response(null, { status: 204 });
+}
+
 export async function POST(request) {
   const startedAt = performance.now();
   let outcome = 'error';

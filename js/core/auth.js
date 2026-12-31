@@ -133,25 +133,31 @@
     return msg;
   }
 
-  async function processKakaoCallbackInUrl() {
+  async function processKakaoCallbackInUrl(explicitUrl) {
     const Firebase = window.ExamLog.Firebase;
     const Store = window.ExamLog.Store;
+    const isDeepLink = Boolean(explicitUrl);
+    const targetHref = explicitUrl || window.location.href;
 
     // 1. Check query string error (?kakao_error=...)
+    let hash = '';
     try {
-      const url = new URL(window.location.href);
+      const url = new URL(targetHref);
       const errCode = url.searchParams.get('kakao_error');
+      hash = url.hash || '';
       if (errCode) {
         pendingKakaoError = getKakaoErrorMessage(errCode);
-        url.searchParams.delete('kakao_error');
-        window.history.replaceState({}, document.title, url.pathname + url.search + url.hash);
+        if (!isDeepLink) {
+          url.searchParams.delete('kakao_error');
+          window.history.replaceState({}, document.title, url.pathname + url.search + url.hash);
+        }
       }
     } catch {
-      // ignore
+      const hashIdx = String(targetHref).indexOf('#');
+      if (hashIdx !== -1) hash = String(targetHref).slice(hashIdx);
     }
 
     // 2. Check hash fragment (#kakao_auth=...)
-    const hash = window.location.hash || '';
     if (!hash.startsWith('#kakao_auth=')) return false;
 
     const encoded = hash.slice('#kakao_auth='.length);
@@ -160,25 +166,31 @@
       payload = JSON.parse(decodeURIComponent(encoded));
     } catch {
       pendingKakaoError = '카카오 로그인 응답을 해석하지 못했습니다. 다시 시도해 주세요.';
-      try {
-        window.history.replaceState({}, document.title, window.location.pathname + window.location.search);
-      } catch {}
+      if (!isDeepLink) {
+        try {
+          window.history.replaceState({}, document.title, window.location.pathname + window.location.search);
+        } catch {}
+      }
       return false;
     }
 
     if (!payload || !payload.token || !Firebase || !Firebase.isReady()) {
       pendingKakaoError = '카카오 로그인을 완료하지 못했습니다. 다시 시도해 주세요.';
-      try {
-        window.history.replaceState({}, document.title, window.location.pathname + window.location.search);
-      } catch {}
+      if (!isDeepLink) {
+        try {
+          window.history.replaceState({}, document.title, window.location.pathname + window.location.search);
+        } catch {}
+      }
       return false;
     }
 
     const res = await Firebase.signInWithKakaoCustomToken(payload);
-    try {
-      window.history.replaceState({}, document.title, window.location.pathname + window.location.search);
-    } catch {
-      // ignore
+    if (!isDeepLink) {
+      try {
+        window.history.replaceState({}, document.title, window.location.pathname + window.location.search);
+      } catch {
+        // ignore
+      }
     }
     if (!res.ok) {
       pendingKakaoError = res.error || '카카오 로그인에 실패했습니다.';
@@ -212,6 +224,22 @@
       window.ExamLog.App.showToast(`${finalNick || res.user.name}님, 카카오 계정으로 로그인되었습니다!`);
     }
     return true;
+  }
+
+  async function handleNativeDeepLink(url) {
+    if (!url) return false;
+    kakaoAuthInProgress = true;
+    interactiveAuthInProgress = true;
+    try {
+      const ok = await processKakaoCallbackInUrl(url);
+      return ok;
+    } finally {
+      kakaoAuthInProgress = false;
+      interactiveAuthInProgress = false;
+      if (window.ExamLog.LandingView) {
+        window.ExamLog.LandingView.render();
+      }
+    }
   }
 
   function initAuthListener() {
@@ -311,6 +339,13 @@
   async function signInWithGoogle(options) {
     const Firebase = window.ExamLog.Firebase;
     const Store = window.ExamLog.Store;
+    const Native = window.ExamLog.Native;
+    if (Native && Native.isNative()) {
+      return {
+        ok: false,
+        error: '모바일 앱에서는 현재 카카오 로그인을 바로 이용하실 수 있습니다. (구글 로그인은 Firebase 네이티브 SDK 설정 연동 후 지원됩니다.)'
+      };
+    }
     if (!Firebase || !Firebase.isReady()) {
       return { ok: false, error: 'Firebase 연결을 초기화하지 못했습니다. 페이지를 새로고침해 주세요.' };
     }
@@ -351,7 +386,13 @@
 
   function signInWithKakao(options) {
     const opts = options || {};
+    const Native = window.ExamLog.Native;
     interactiveAuthInProgress = true;
+    if (Native && Native.isNative()) {
+      const nativePath = opts.forceLogin ? '/api/kakao-login?app=1&prompt=login' : '/api/kakao-login?app=1';
+      Native.openExternalUrl(Native.apiUrl(nativePath));
+      return { ok: true, redirecting: true };
+    }
     const url = opts.forceLogin ? '/api/kakao-login?prompt=login' : '/api/kakao-login';
     window.location.href = url;
     return { ok: true, redirecting: true };
@@ -375,6 +416,7 @@
 
   window.ExamLog.Auth = {
     initAuthListener,
+    handleNativeDeepLink,
     isAuthChecking,
     isAuthBusy,
     saveKnownMember,

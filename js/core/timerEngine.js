@@ -413,12 +413,18 @@
     Store.save(true);
     ensureLoop();
     updateDocumentTitle();
+    if (window.ExamLog.Native && typeof window.ExamLog.Native.hapticImpact === 'function') {
+      window.ExamLog.Native.hapticImpact('LIGHT');
+    }
     return { action: switchedFrom ? 'switched' : 'started', subjectId, switchedFrom };
   }
 
   function stop() {
     const prev = commitActiveTimer(true);
     ensureLoop();
+    if (prev && window.ExamLog.Native && typeof window.ExamLog.Native.hapticImpact === 'function') {
+      window.ExamLog.Native.hapticImpact('LIGHT');
+    }
     return prev;
   }
 
@@ -609,11 +615,28 @@
     window.addEventListener('keydown', handleUserReturnInteraction, { passive: true });
   }
 
+  function handleNativeAppStateChange(isActive) {
+    if (blurCheckTimeout) {
+      clearTimeout(blurCheckTimeout);
+      blurCheckTimeout = null;
+    }
+    if (!isActive) {
+      windowFocused = false;
+      enterAwayState('hidden', { keepalive: true });
+      return;
+    }
+    windowFocused = true;
+    exitAwayState();
+    updateDocumentTitle();
+    notifyTickListeners();
+  }
+
   window.ExamLog.TimerEngine = {
     init,
     startSubject,
     stop,
     isAwayPaused,
+    handleNativeAppStateChange,
     checkpointActiveTimer,
     onTick,
     onAwayReturn,

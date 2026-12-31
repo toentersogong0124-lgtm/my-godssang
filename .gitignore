@@ -5,3 +5,24 @@ dist/
 .DS_Store
 Thumbs.db
 *.log
+
+# Android / Gradle build outputs
+android/build/
+android/app/build/
+android/.gradle/
+android/local.properties
+android/app/src/main/assets/public/
+android/capacitor-cordova-android-plugins/
+*.apk
+*.aab
+*.keystore
+*.jks
+
+# iOS / Xcode build outputs
+ios/App/Pods/
+ios/App/build/
+ios/DerivedData/
+ios/App/App/public/
+ios/capacitor-cordova-ios-plugins/
+*.ipa
+*.xcarchive

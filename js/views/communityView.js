@@ -30,7 +30,10 @@
 
   async function moderateItemsWithApi(items) {
     try {
-      const res = await fetch('/api/moderate-comment', {
+      const modUrl = (window.ExamLog.Native && typeof window.ExamLog.Native.apiUrl === 'function')
+        ? window.ExamLog.Native.apiUrl('/api/moderate-comment')
+        : '/api/moderate-comment';
+      const res = await fetch(modUrl, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ items })

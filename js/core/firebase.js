@@ -744,11 +744,18 @@
     return cachedIdToken;
   }
 
+  function getUserStateEndpoint() {
+    return (window.ExamLog.Native && typeof window.ExamLog.Native.apiUrl === 'function')
+      ? window.ExamLog.Native.apiUrl('/api/user-state')
+      : '/api/user-state';
+  }
+
   async function fetchCloudUserState() {
     const token = await getIdToken(false);
     if (!token) return { ok: false, error: 'not_signed_in' };
+    const endpoint = getUserStateEndpoint();
     try {
-      let res = await fetch('/api/user-state', {
+      let res = await fetch(endpoint, {
         method: 'GET',
         headers: { Authorization: `Bearer ${token}` },
         cache: 'no-store'
@@ -756,7 +763,7 @@
       if (res.status === 401) {
         const refreshed = await getIdToken(true);
         if (!refreshed) return { ok: false, error: 'unauthorized' };
-        res = await fetch('/api/user-state', {
+        res = await fetch(endpoint, {
           method: 'GET',
           headers: { Authorization: `Bearer ${refreshed}` },
           cache: 'no-store'
@@ -782,12 +789,13 @@
     const me = getCurrentUser();
     const uid = me ? me.uid : '';
     if (!uid || !statePayload) return { ok: false, error: 'not_signed_in' };
+    const endpoint = getUserStateEndpoint();
 
     if (opts.keepalive) {
       const token = getCachedIdToken(uid);
       if (!token) return { ok: false, error: 'no_cached_token' };
       try {
-        fetch('/api/user-state', {
+        fetch(endpoint, {
           method: 'POST',
           headers: {
             'Content-Type': 'application/json',
@@ -805,7 +813,7 @@
     const token = await getIdToken(false);
     if (!token) return { ok: false, error: 'not_signed_in' };
     try {
-      let res = await fetch('/api/user-state', {
+      let res = await fetch(endpoint, {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
@@ -816,7 +824,7 @@
       if (res.status === 401) {
         const refreshed = await getIdToken(true);
         if (!refreshed) return { ok: false, error: 'unauthorized' };
-        res = await fetch('/api/user-state', {
+        res = await fetch(endpoint, {
           method: 'POST',
           headers: {
             'Content-Type': 'application/json',

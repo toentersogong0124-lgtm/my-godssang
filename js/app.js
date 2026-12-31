@@ -411,7 +411,9 @@
     }
 
     try {
-      const res = await fetch('/api/creem-checkout', {
+      const Native = window.ExamLog.Native;
+      const checkoutApi = (Native && typeof Native.apiUrl === 'function') ? Native.apiUrl('/api/creem-checkout') : '/api/creem-checkout';
+      const res = await fetch(checkoutApi, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ tier, uid, email, name })
@@ -420,7 +422,11 @@
       if (!res.ok || !data.ok || !data.checkoutUrl) {
         throw new Error(data.error || `결제 세션 생성에 실패했습니다 (${res.status}).`);
       }
-      window.location.href = data.checkoutUrl;
+      if (Native && Native.isNative()) {
+        Native.openExternalUrl(data.checkoutUrl);
+      } else {
+        window.location.href = data.checkoutUrl;
+      }
     } catch (err) {
       showToast(err.message || 'Creem 결제창을 열지 못했습니다.');
       if (triggerBtn) {
@@ -460,7 +466,9 @@
 
     showToast('Creem 결제 완료 내역을 확인하는 중...');
     try {
-      const res = await fetch('/api/creem-verify', {
+      const Native = window.ExamLog.Native;
+      const verifyApi = (Native && typeof Native.apiUrl === 'function') ? Native.apiUrl('/api/creem-verify') : '/api/creem-verify';
+      const res = await fetch(verifyApi, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ checkoutId, uid, email })
@@ -1259,7 +1267,8 @@
       checkPaymentReturn
     };
 
-    if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost')) {
+    const isNativeApp = Boolean(window.ExamLog.Native && window.ExamLog.Native.isNative());
+    if (!isNativeApp && 'serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost')) {
       let swRefreshing = false;
       navigator.serviceWorker.addEventListener('controllerchange', () => {
         if (swRefreshing) return;
@@ -1269,7 +1278,7 @@
         swRefreshing = true;
         window.location.reload();
       });
-      navigator.serviceWorker.register('./sw.js?v=20261230f').then((reg) => {
+      navigator.serviceWorker.register('./sw.js?v=20261231a').then((reg) => {
         reg.update().catch(() => {});
       }).catch(() => {});
     }
@@ -1279,6 +1288,9 @@
     }
     const savedTheme = (window.ExamLog.Store.getState().profile && window.ExamLog.Store.getState().profile.theme) || 'crimson';
     document.documentElement.setAttribute('data-theme', savedTheme);
+    if (window.ExamLog.Native && typeof window.ExamLog.Native.applyStatusBarTheme === 'function') {
+      window.ExamLog.Native.applyStatusBarTheme(savedTheme);
+    }
     if (window.ExamLog.Auth) {
       window.ExamLog.Auth.initAuthListener();
     }
@@ -1287,8 +1299,44 @@
     window.ExamLog.TimerEngine.init();
     window.ExamLog.TimerEngine.onAwayReturn(handleAwayReturn);
 
+    if (window.ExamLog.Native && typeof window.ExamLog.Native.init === 'function') {
+      window.ExamLog.Native.init({
+        onAppStateChange(isActive) {
+          if (window.ExamLog.TimerEngine && typeof window.ExamLog.TimerEngine.handleNativeAppStateChange === 'function') {
+            window.ExamLog.TimerEngine.handleNativeAppStateChange(isActive);
+          }
+        },
+        onDeepLink(url) {
+          if (window.ExamLog.Auth && typeof window.ExamLog.Auth.handleNativeDeepLink === 'function') {
+            window.ExamLog.Auth.handleNativeDeepLink(url);
+          }
+        },
+        onBackButton() {
+          const blackout = document.getElementById('blackoutFocusOverlay');
+          if (blackout && blackout.classList.contains('open')) {
+            closeBlackoutMode();
+            return true;
+          }
+          const openModals = document.querySelectorAll('.modal-backdrop.open');
+          if (openModals.length > 0) {
+            closeAllModals();
+            return true;
+          }
+          if (activeTab !== 'timer') {
+            switchTab('timer');
+            return true;
+          }
+          return false;
+        }
+      });
+    }
+
     // Re-render active view when store updates
     window.ExamLog.Store.subscribe(() => {
+      const curTheme = (window.ExamLog.Store.getState().profile && window.ExamLog.Store.getState().profile.theme) || 'crimson';
+      if (window.ExamLog.Native && typeof window.ExamLog.Native.applyStatusBarTheme === 'function') {
+        window.ExamLog.Native.applyStatusBarTheme(curTheme);
+      }
       window.ExamLog.LandingView.render();
       window.ExamLog.OnboardingView.renderOnboarding();
       renderMain();

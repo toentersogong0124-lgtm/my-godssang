@@ -1,4 +1,4 @@
-const CACHE_NAME = 'my-godsaeng-v25';
+const CACHE_NAME = 'my-godsaeng-v26';
 
 self.addEventListener('install', () => {
   self.skipWaiting();

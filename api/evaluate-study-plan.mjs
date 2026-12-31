@@ -70,6 +70,10 @@ function buildFallbackEvaluation(payload) {
   };
 }
 
+export function OPTIONS() {
+  return new Response(null, { status: 204 });
+}
+
 export async function POST(request) {
   const startedAt = performance.now();
   let outcome = 'error';

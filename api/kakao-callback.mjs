@@ -49,32 +49,35 @@ export async function GET(request) {
   const origin = getCanonicalOrigin(request);
   const isSecure = origin.startsWith('https://');
   const reqUrl = new URL(request.url);
+  const rawState = (reqUrl.searchParams.get('state') || '').trim();
+  const isNativeApp = rawState.startsWith('app_');
+  const buildReturnUrl = (suffix) => (isNativeApp ? `mygodsaeng://auth${suffix}` : `${origin}/${suffix}`);
 
   try {
     const kakaoError = reqUrl.searchParams.get('error');
     if (kakaoError) {
       outcome = 'cancelled';
-      return redirectWithClearCookie(`${origin}/?kakao_error=cancelled`, isSecure);
+      return redirectWithClearCookie(buildReturnUrl('?kakao_error=cancelled'), isSecure);
     }
 
     const code = (reqUrl.searchParams.get('code') || '').trim();
-    const state = (reqUrl.searchParams.get('state') || '').trim();
+    const state = rawState;
     const expectedState = readCookie(request.headers.get('cookie'), 'kakao_oauth_state');
 
     if (!code) {
       outcome = 'missing_code';
-      return redirectWithClearCookie(`${origin}/?kakao_error=missing_code`, isSecure);
+      return redirectWithClearCookie(buildReturnUrl('?kakao_error=missing_code'), isSecure);
     }
     if (expectedState && state && expectedState !== state) {
       outcome = 'invalid_state';
-      return redirectWithClearCookie(`${origin}/?kakao_error=invalid_state`, isSecure);
+      return redirectWithClearCookie(buildReturnUrl('?kakao_error=invalid_state'), isSecure);
     }
 
     const restApiKey = (process.env.KAKAO_REST_API_KEY || '').trim();
     const clientSecret = (process.env.KAKAO_CLIENT_SECRET || '').trim();
     if (!restApiKey || !hasFirestoreAdminConfig()) {
       outcome = 'not_configured';
-      return redirectWithClearCookie(`${origin}/?kakao_error=not_configured`, isSecure);
+      return redirectWithClearCookie(buildReturnUrl('?kakao_error=not_configured'), isSecure);
     }
 
     const redirectUri = `${origin}/api/auth/kakao/callback`;
@@ -97,7 +100,7 @@ export async function GET(request) {
     if (!tokenRes.ok || !tokenData.access_token) {
       console.error('[kakao-callback] Token exchange failed:', tokenRes.status, JSON.stringify(tokenData).slice(0, 260));
       outcome = 'token_error';
-      return redirectWithClearCookie(`${origin}/?kakao_error=token_failed`, isSecure);
+      return redirectWithClearCookie(buildReturnUrl('?kakao_error=token_failed'), isSecure);
     }
 
     const userRes = await fetch('https://kapi.kakao.com/v2/user/me', {
@@ -110,7 +113,7 @@ export async function GET(request) {
     if (!userRes.ok || !profile.id) {
       console.error('[kakao-callback] User info failed:', userRes.status, JSON.stringify(profile).slice(0, 260));
       outcome = 'profile_error';
-      return redirectWithClearCookie(`${origin}/?kakao_error=profile_failed`, isSecure);
+      return redirectWithClearCookie(buildReturnUrl('?kakao_error=profile_failed'), isSecure);
     }
 
     const kakaoId = String(profile.id);
@@ -140,11 +143,11 @@ export async function GET(request) {
 
     outcome = 'success';
     const hashValue = encodeURIComponent(JSON.stringify(payload));
-    return redirectWithClearCookie(`${origin}/#kakao_auth=${hashValue}`, isSecure);
+    return redirectWithClearCookie(buildReturnUrl(`#kakao_auth=${hashValue}`), isSecure);
   } catch (err) {
     console.error('[kakao-callback] Unexpected error:', err);
     outcome = 'error';
-    return redirectWithClearCookie(`${origin}/?kakao_error=server_error`, isSecure);
+    return redirectWithClearCookie(buildReturnUrl('?kakao_error=server_error'), isSecure);
   } finally {
     metric('kakao.auth', 1, { outcome });
     metric('kakao.auth_ms', Math.round(performance.now() - startedAt), { outcome });

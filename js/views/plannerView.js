@@ -121,7 +121,10 @@
         aiEvalLoadingKey = evalKey;
         render(rootContainer);
         try {
-          const res = await fetch('/api/evaluate-study-plan', {
+          const evalUrl = (window.ExamLog.Native && typeof window.ExamLog.Native.apiUrl === 'function')
+            ? window.ExamLog.Native.apiUrl('/api/evaluate-study-plan')
+            : '/api/evaluate-study-plan';
+          const res = await fetch(evalUrl, {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify(buildPayload())
